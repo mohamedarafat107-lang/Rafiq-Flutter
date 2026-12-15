@@ -46,7 +46,7 @@ class _SurahReaderScreenState extends ConsumerState<SurahReaderScreen> {
         );
   }
 
-  void _scrollToAyah(int ayahNumber) {
+  void _scrollToAyah(int ayahNumber, {int totalAyahs = 0, int attempt = 0}) {
     final key = _ayahKeys[ayahNumber];
     final context = key?.currentContext;
     if (context != null) {
@@ -55,7 +55,20 @@ class _SurahReaderScreenState extends ConsumerState<SurahReaderScreen> {
         alignment: 0.15,
         duration: const Duration(milliseconds: 350),
       );
+      return;
     }
+    // القائمة كسولة: آية بعيدة لم تُبنَ بعد. نقفز لموضع تقديري
+    // بنسبتها من السورة ثم نعيد المحاولة حتى تُبنى وتظهر.
+    if (attempt >= 6 || !_scrollController.hasClients) return;
+    if (totalAyahs > 1) {
+      final max = _scrollController.position.maxScrollExtent;
+      final target = max * (ayahNumber - 1) / (totalAyahs - 1);
+      _scrollController.jumpTo(target.clamp(0, max));
+    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _scrollToAyah(ayahNumber,
+          totalAyahs: totalAyahs, attempt: attempt + 1),
+    );
   }
 
   @override
@@ -111,7 +124,8 @@ class _SurahReaderScreenState extends ConsumerState<SurahReaderScreen> {
             _scrolledToInitial = true;
             _highlightedAyah = widget.initialAyah;
             WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _scrollToAyah(widget.initialAyah),
+              (_) => _scrollToAyah(widget.initialAyah,
+                  totalAyahs: surah.ayahs.length),
             );
           }
           return Column(

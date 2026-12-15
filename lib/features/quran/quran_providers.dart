@@ -99,7 +99,7 @@ class QuranFontSizeNotifier extends StateNotifier<double> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    state = prefs.getDouble(_fontSizeKey) ?? 26;
+    state = (prefs.getDouble(_fontSizeKey) ?? 26).clamp(18, 42);
   }
 
   Future<void> set(double value) async {
