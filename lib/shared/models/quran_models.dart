@@ -42,6 +42,15 @@ class SurahInfo {
         'numberOfAyahs': numberOfAyahs,
         'revelationType': revelationType,
       };
+
+  /// المساواة برقم السورة حتى يستقر مفتاح FutureProvider.family
+  /// ولا يُعاد جلب النص عند إنشاء نسخة جديدة من نفس البيانات.
+  @override
+  bool operator ==(Object other) =>
+      other is SurahInfo && other.number == number;
+
+  @override
+  int get hashCode => number.hashCode;
 }
 
 /// آية واحدة بنصها العثماني كما في المصدر، دون أي تعديل.
