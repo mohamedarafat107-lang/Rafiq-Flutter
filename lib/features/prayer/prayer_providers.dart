@@ -38,7 +38,7 @@ class PrayerSettingsNotifier extends AsyncNotifier<PrayerSettings> {
     return const PrayerSettings();
   }
 
-  Future<void> update(PrayerSettings settings) async {
+  Future<void> saveSettings(PrayerSettings settings) async {
     state = AsyncData(settings);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -73,7 +73,7 @@ class PrayerSettingsNotifier extends AsyncNotifier<PrayerSettings> {
           timeLimit: Duration(seconds: 20),
         ),
       );
-      await update(
+      await saveSettings(
         current.copyWith(
           locationMode: LocationMode.gps,
           gpsLatitude: position.latitude,
@@ -114,7 +114,7 @@ class PrayerSettingsNotifier extends AsyncNotifier<PrayerSettings> {
       final movedLongitude =
           (position.longitude - current.gpsLongitude!).abs() > 0.02;
       if (movedLatitude || movedLongitude) {
-        await update(
+        await saveSettings(
           current.copyWith(
             gpsLatitude: position.latitude,
             gpsLongitude: position.longitude,

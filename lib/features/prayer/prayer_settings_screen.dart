@@ -53,7 +53,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   }
 
   Future<void> _update(PrayerSettings settings) =>
-      ref.read(prayerSettingsProvider.notifier).update(settings);
+      ref.read(prayerSettingsProvider.notifier).saveSettings(settings);
 
   Future<T?> _pickFromList<T>({
     required String title,
