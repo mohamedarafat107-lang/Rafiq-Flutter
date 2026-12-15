@@ -1,0 +1,56 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace = "com.arafat.rafiq"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_17.toString()
+    }
+
+    // نفس مفتاح التوقيع الثابت بتاع v1.3.3 (debug.keystore.p12 في جذر المشروع)
+    // حتى تتثبّت نسخة Flutter فوق النسخة الحالية وبيانات المستخدم تفضل.
+    signingConfigs {
+        debug {
+            storeFile file("../../debug.keystore.p12")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+            storeType "PKCS12"
+        }
+    }
+
+    defaultConfig {
+        // نفس اسم حزمة النسخة الحالية — شرط التوافق والتثبيت فوقها.
+        applicationId = "com.arafat.rafiq"
+        minSdk = flutter.minSdkVersion
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    buildTypes {
+        debug {
+            signingConfig = signingConfigs.debug
+        }
+        release {
+            // مؤقتاً حتى إعداد مفتاح إصدار المتجر؛ نفس المفتاح الثابت
+            // حتى لا تنكسر سلسلة التحديث فوق النسخة الحالية.
+            signingConfig = signingConfigs.debug
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
