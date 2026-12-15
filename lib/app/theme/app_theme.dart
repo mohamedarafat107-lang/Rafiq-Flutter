@@ -31,11 +31,12 @@ abstract final class RafiqTheme {
 
   static ThemeData _base(ColorScheme scheme, Color background) {
     return ThemeData(
-      useMaterial3: true,
+      // Material 3 هو الافتراضي في Flutter الحديث؛
+      // خاصية useMaterial3 نفسها مهجورة فلا تُكتب.
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       textTheme: RafiqTypography.textTheme(scheme.brightness, scheme.onSurface),
-      appBarTheme: AppBarTheme(
+      appBarTheme: AppBarThemeData(
         backgroundColor: background,
         foregroundColor: scheme.onSurface,
         elevation: 0,
