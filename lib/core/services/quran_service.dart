@@ -142,6 +142,12 @@ class QuranOfflineException implements Exception {
 /// وتوحيد الألف والياء والتاء المربوطة.
 String normalizeArabic(String input) {
   var s = input.trim();
+  // أرقام عربية مشرقية وفارسية إلى أرقام غربية ليعمل البحث بالرقم.
+  s = s.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (m) {
+    final code = m.group(0)!.codeUnitAt(0);
+    final digit = code >= 0x06F0 ? code - 0x06F0 : code - 0x0660;
+    return '$digit';
+  });
   s = s.replaceAll(RegExp(r'[\u064B-\u0652\u0670\u0640]'), '');
   s = s
       .replaceAll(RegExp(r'[إأآٱ]'), 'ا')
