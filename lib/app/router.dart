@@ -1,22 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/azkar/azkar_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/prayer/prayer_screen.dart';
 import '../features/qibla/qibla_screen.dart';
 import '../features/quran/quran_screen.dart';
+import 'navigation_provider.dart';
 
 /// تنقّل رفيق الأساسي: شريط سفلي 5 تبويبات.
 /// الإعدادات تُفتح من أيقونة الترس في الشريط العلوي (ليست تبويباً سادساً).
-class RafiqShell extends StatefulWidget {
+class RafiqShell extends ConsumerWidget {
   const RafiqShell({super.key});
 
-  @override
-  State<RafiqShell> createState() => _RafiqShellState();
-}
-
-class _RafiqShellState extends State<RafiqShell> {
-  int _index = 0;
 
   static const _screens = <Widget>[
     HomeScreen(),
@@ -27,12 +23,14 @@ class _RafiqShellState extends State<RafiqShell> {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final index = ref.watch(shellTabProvider);
     return Scaffold(
-      body: IndexedStack(index: _index, children: _screens),
+      body: IndexedStack(index: index, children: _screens),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        selectedIndex: index,
+        onDestinationSelected: (i) =>
+            ref.read(shellTabProvider.notifier).state = i,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
