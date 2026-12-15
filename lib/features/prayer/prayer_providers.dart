@@ -1,0 +1,223 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../core/notifications/notification_service.dart';
+import '../../core/notifications/widget_service.dart';
+import '../../core/services/prayer_times_service.dart';
+import '../../shared/models/prayer_time.dart';
+import '../azkar/azkar_providers.dart';
+import 'prayer_logic.dart';
+import 'prayer_models.dart';
+
+/// مزوّدات المرحلة السادسة: إعدادات محفوظة، مواقيت أيام قادمة وشهر،
+/// ومزامنة الإشعارات والويدجت عند فتح التطبيق وكل تغيير إعدادات/موقع.
+
+final prayerTimesServiceProvider = Provider<PrayerTimesService>(
+  (ref) => PrayerTimesService(),
+);
+
+const String _settingsKey = 'prayer_settings_v1';
+
+class PrayerSettingsNotifier extends AsyncNotifier<PrayerSettings> {
+  @override
+  Future<PrayerSettings> build() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_settingsKey);
+      if (raw != null) {
+        return PrayerSettings.fromJson(
+          Map<String, dynamic>.from(jsonDecode(raw) as Map),
+        );
+      }
+    } catch (_) {
+      // إعدادات تالفة: نبدأ بالافتراضي (القاهرة، طريقة مصر، شافعي).
+    }
+    return const PrayerSettings();
+  }
+
+  Future<void> update(PrayerSettings settings) async {
+    state = AsyncData(settings);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
+    } catch (_) {
+      // الحفظ فشل لكن الحالة الحالية تعمل لهذه الجلسة.
+    }
+  }
+
+  /// تحديد الموقع بـGPS الآن وحفظه مصدراً للمواقيت.
+  /// يرجع رسالة عربية عند أي تعذر، أو null عند النجاح.
+  Future<String?> useGpsLocation() async {
+    final current = state.valueOrNull ?? const PrayerSettings();
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        return 'خدمة الموقع مغلقة في الهاتف. فعّلها من الإعدادات أو اختر محافظتك يدوياً.';
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied) {
+        return 'لم يُمنح إذن الموقع. يمكنك اختيار محافظتك يدوياً، أو منح الإذن والمحاولة مجدداً.';
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return 'إذن الموقع مرفوض نهائياً. فعّله من إعدادات التطبيق في الهاتف، أو اختر محافظتك يدوياً.';
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      await update(
+        current.copyWith(
+          locationMode: LocationMode.gps,
+          gpsLatitude: position.latitude,
+          gpsLongitude: position.longitude,
+          gpsLabel: 'موقعي الحالي',
+        ),
+      );
+      return null;
+    } catch (_) {
+      return 'تعذر تحديد الموقع الآن. تحقق من GPS وحاول مجدداً، أو اختر محافظتك يدوياً.';
+    }
+  }
+
+  /// تحديث صامت لإحداثيات GPS عند فتح شاشة الصلاة إن كان الإذن ممنوحاً
+  /// أصلاً وتحرّك المستخدم مسافة مؤثرة — دون أي طلب إذن مفاجئ.
+  Future<void> refreshGpsIfNeeded() async {
+    final current = state.valueOrNull;
+    if (current == null ||
+        current.locationMode != LocationMode.gps ||
+        !current.hasGpsLocation) {
+      return;
+    }
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.always &&
+          permission != LocationPermission.whileInUse) {
+        return;
+      }
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 10),
+        ),
+      );
+      final movedLatitude =
+          (position.latitude - current.gpsLatitude!).abs() > 0.02;
+      final movedLongitude =
+          (position.longitude - current.gpsLongitude!).abs() > 0.02;
+      if (movedLatitude || movedLongitude) {
+        await update(
+          current.copyWith(
+            gpsLatitude: position.latitude,
+            gpsLongitude: position.longitude,
+          ),
+        );
+      }
+    } catch (_) {
+      // الإحداثيات المحفوظة تظل صالحة.
+    }
+  }
+}
+
+final prayerSettingsProvider =
+    AsyncNotifierProvider<PrayerSettingsNotifier, PrayerSettings>(
+  PrayerSettingsNotifier.new,
+);
+
+/// مواقيت اليوم + 14 يوماً قادماً بإعدادات المستخدم الحالية.
+final prayerDaysProvider = FutureProvider<PrayerDaysData>((ref) async {
+  final settings = await ref.watch(prayerSettingsProvider.future);
+  return ref.watch(prayerTimesServiceProvider).fetchUpcomingDays(settings);
+});
+
+/// مواقيت شهر محدد لتقويم الشهر والتنقل بين الأيام.
+final prayerMonthProvider =
+    FutureProvider.family<PrayerDaysData, ({int year, int month})>(
+  (ref, month) async {
+    final settings = await ref.watch(prayerSettingsProvider.future);
+    return ref
+        .watch(prayerTimesServiceProvider)
+        .fetchMonth(settings, month.year, month.month);
+  },
+);
+
+/// نتيجة آخر مزامنة إشعارات/ويدجت لعرضها بصدق في الإعدادات.
+class PrayerSyncResult {
+  const PrayerSyncResult({
+    required this.scheduledCount,
+    required this.exactScheduling,
+    required this.skippedDemoData,
+  });
+
+  final int scheduledCount;
+
+  /// false يعني أن النظام لم يمنح الجدولة الدقيقة فالإشعارات تقريبية.
+  final bool exactScheduling;
+
+  /// true عند بيانات تجريبية: لا أذان يُجدول من مواقيت غير فعلية.
+  final bool skippedDemoData;
+}
+
+/// مزامنة الإشعارات والويدجت: تعمل عند فتح التطبيق (تُراقب من الهيكل)
+/// وتُعاد تلقائياً عند تغيير إعدادات الصلاة أو الأذكار أو المواقيت.
+final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
+  final settings = await ref.watch(prayerSettingsProvider.future);
+  final daysData = await ref.watch(prayerDaysProvider.future);
+  final azkar = ref.watch(azkarRemindersProvider);
+  final now = DateTime.now();
+
+  if (daysData.source == PrayerTimesSource.demo) {
+    // لا أذان من بيانات تجريبية، والويدجت يطلب فتح التطبيق للتحديث.
+    await NotificationService.instance.cancelAll();
+    await PrayerWidgetService.instance.update({
+      'city_label': settings.effectiveLocation.label,
+      'hijri_label': '',
+      'next_prayer_name': 'افتح رفيق لتحديث المواقيت',
+      'next_prayer_time': '',
+      'next_prayer_epoch': '0',
+      'remaining_text': 'لا توجد مواقيت محفوظة لهذا الموقع بعد',
+      'today_prayers': '',
+      'upcoming_entries': '',
+      'updated_label': 'يحتاج اتصالاً أول مرة لتحديد المواقيت',
+    });
+    return const PrayerSyncResult(
+      scheduledCount: 0,
+      exactScheduling: false,
+      skippedDemoData: true,
+    );
+  }
+
+  final plan = buildNotificationPlan(
+    days: daysData.days,
+    settings: settings,
+    azkar: AzkarReminderPlan(
+      morningEnabled: azkar.morningEnabled,
+      morningHour: azkar.morningHour,
+      morningMinute: azkar.morningMinute,
+      eveningEnabled: azkar.eveningEnabled,
+      eveningHour: azkar.eveningHour,
+      eveningMinute: azkar.eveningMinute,
+    ),
+    now: now,
+  );
+  final result = await NotificationService.instance.schedulePlan(
+    plan,
+    bypassDoNotDisturb: settings.bypassDoNotDisturb,
+  );
+  await PrayerWidgetService.instance.update(
+    buildWidgetData(days: daysData.days, now: now),
+  );
+  return PrayerSyncResult(
+    scheduledCount: result.scheduled,
+    exactScheduling: result.exact,
+    skippedDemoData: false,
+  );
+});
