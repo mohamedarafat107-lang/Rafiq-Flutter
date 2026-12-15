@@ -5,6 +5,7 @@ import '../features/azkar/azkar_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/prayer/prayer_screen.dart';
 import '../features/qibla/qibla_screen.dart';
+import '../features/prayer/prayer_providers.dart';
 import '../features/quran/quran_screen.dart';
 import 'navigation_provider.dart';
 
@@ -25,6 +26,8 @@ class RafiqShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final index = ref.watch(shellTabProvider);
+    // مزامنة الأذان والويدجت عند فتح التطبيق وكل تغيير إعدادات/موقع/أذكار.
+    ref.watch(prayerSyncProvider);
     return Scaffold(
       body: IndexedStack(index: index, children: _screens),
       bottomNavigationBar: NavigationBar(
