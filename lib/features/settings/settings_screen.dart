@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/rafiq_app.dart';
+import '../prayer/prayer_settings_screen.dart';
 
-/// إعدادات المرحلة الأولى: تبديل الوضع الفاتح/الداكن فقط.
-/// إعدادات المؤذن والتنبيهات والنسخ الاحتياطي تأتي مع مراحلها.
+/// الإعدادات العامة: المظهر، ومدخل إعدادات المواقيت والأذان والويدجت
+/// (المرحلة السادسة). النسخ الاحتياطي يأتي مع مرحلته.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -50,6 +51,22 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.mosque_outlined),
+              title: const Text('المواقيت والأذان والويدجت'),
+              subtitle: const Text(
+                'الموقع، طريقة الحساب، صوت كل صلاة، التنبيهات، ويدجت الشاشة الرئيسية',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const PrayerSettingsScreen(),
+                ),
+              ),
             ),
           ),
         ],

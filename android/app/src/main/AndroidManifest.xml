@@ -1,8 +1,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- موقع القبلة (المرحلة الخامسة): دقيق وتقريبي معاً حتى يقبل
+         أندرويد 12+ منح الموقع التقريبي فقط إن اختاره المستخدم -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- البوصلة اختيارية: التطبيق يعمل دون حساس مغناطيسي -->
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false"/>
+    <!-- إشعارات الأذان (المرحلة السادسة) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- إعادة جدولة الإشعارات بعد إعادة تشغيل الهاتف -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- جدولة دقيقة على وقت الصلاة: SCHEDULE_EXACT_ALARM بإذن المستخدم من
+         إعدادات النظام، لا USE_EXACT_ALARM حتى لا يتعرض التطبيق لتدقيق
+         المتجر المخصص لتطبيقات المنبه والتقويم. بدونه جدولة تقريبية. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- السماح لقناة الأذان بتجاوز عدم الإزعاج إن اختار المستخدم وسمح النظام -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
     <application
         android:label="Rafiq – رفيق"
         android:name="${applicationName}"
+        android:supportsRtl="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -22,6 +40,36 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- مستقبلات flutter_local_notifications: عرض الإشعارات المجدولة
+             وإعادة جدولتها بعد إعادة التشغيل أو تحديث التطبيق -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false"/>
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <!-- ويدجت الصلاة على الشاشة الرئيسية (RemoteViews أصلي) -->
+        <receiver
+            android:name=".RafiqPrayerWidgetProvider"
+            android:exported="true"
+            android:label="رفيق – الصلاة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="com.arafat.rafiq.WIDGET_REFRESH"/>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_prayer_info"/>
+        </receiver>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

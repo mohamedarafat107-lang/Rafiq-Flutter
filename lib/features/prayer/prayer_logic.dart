@@ -1,0 +1,347 @@
+import '../../shared/models/prayer_time.dart';
+import 'prayer_models.dart';
+
+/// منطق نقي للمرحلة السادسة: تحويل مواقيت Aladhan، معاملات الطلب
+/// (طريقة/مذهب/tune)، الصلاة القادمة عبر منتصف الليل، خطة الإشعارات،
+/// وبيانات الويدجت. لا Flutter هنا حتى يُختبر بمرآة Python واختبارات Dart.
+
+/// تحويل وقت Aladhan («05:09» وقد يحمل لاحقة منطقة زمنية) إلى DateTime
+/// في تاريخ اليوم المطلوب. يرجع null عند صيغة غير صالحة بدل التخمين.
+DateTime? parseAladhanTiming(String? raw, DateTime date) {
+  if (raw == null) return null;
+  final cleaned = raw.split(' ').first.trim();
+  final parts = cleaned.split(':');
+  if (parts.length != 2) return null;
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  if (hour == null || minute == null) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return DateTime(date.year, date.month, date.day, hour, minute);
+}
+
+/// قيمة معامل tune في Aladhan: تسع قيم بالدقائق بترتيب
+/// Imsak, Fajr, Sunrise, Dhuhr, Asr, Maghrib, Sunset, Isha, Midnight.
+/// نضبط الستة المعروضة ونترك الإمساك والغروب ومنتصف الليل صفراً.
+String tuneParameter(PrayerSettings settings) {
+  int tune(PrayerKey key) => settings.tuneFor(key);
+  return [
+    0,
+    tune(PrayerKey.fajr),
+    tune(PrayerKey.sunrise),
+    tune(PrayerKey.dhuhr),
+    tune(PrayerKey.asr),
+    tune(PrayerKey.maghrib),
+    0,
+    tune(PrayerKey.isha),
+    0,
+  ].join(',');
+}
+
+/// معاملات طلب تقويم Aladhan بالإحداثيات (طريقة الحساب والمذهب والفروق).
+Map<String, String> aladhanCalendarQuery(PrayerSettings settings) {
+  final location = settings.effectiveLocation;
+  return {
+    'latitude': location.latitude.toStringAsFixed(6),
+    'longitude': location.longitude.toStringAsFixed(6),
+    'method': '${settings.methodId}',
+    'school': '${settings.school}',
+    'tune': tuneParameter(settings),
+  };
+}
+
+/// الصلاة المفروضة القادمة من قائمة أيام (تتجاوز الشروق، وتعبر منتصف
+/// الليل إلى فجر اليوم التالي الموجود في القائمة). null إن انتهت القائمة.
+({PrayerTime prayer, bool isTomorrow})? nextObligatoryPrayer(
+  List<DayPrayers> days,
+  DateTime now,
+) {
+  for (final day in days) {
+    for (final prayer in day.prayers) {
+      if (!prayer.key.isObligatory) continue;
+      if (prayer.time.isAfter(now)) {
+        final isTomorrow = prayer.time.day != now.day ||
+            prayer.time.month != now.month ||
+            prayer.time.year != now.year;
+        return (prayer: prayer, isTomorrow: isTomorrow);
+      }
+    }
+  }
+  return null;
+}
+
+/// تنسيق ساعة عربي 12 ساعة: «5:09 ص».
+String formatClock(DateTime time) {
+  final hour12 = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  final minute = time.minute.toString().padLeft(2, '0');
+  final suffix = time.hour < 12 ? 'ص' : 'م';
+  return '$hour12:$minute $suffix';
+}
+
+/// عدّاد «HH:MM:SS» للواجهة.
+String formatCountdown(Duration duration) {
+  final safe = duration.isNegative ? Duration.zero : duration;
+  final h = safe.inHours.toString().padLeft(2, '0');
+  final m = (safe.inMinutes % 60).toString().padLeft(2, '0');
+  final s = (safe.inSeconds % 60).toString().padLeft(2, '0');
+  return '$h:$m:$s';
+}
+
+/// وقت متبقٍّ مختصر للويدجت والإشعارات: «متبقي 2:15» أو «متبقي 45 دقيقة».
+String formatRemainingShort(Duration duration) {
+  final safe = duration.isNegative ? Duration.zero : duration;
+  if (safe.inHours >= 1) {
+    final m = (safe.inMinutes % 60).toString().padLeft(2, '0');
+    return 'متبقي ${safe.inHours}:$m';
+  }
+  if (safe.inMinutes >= 1) return 'متبقي ${safe.inMinutes} دقيقة';
+  return 'الآن';
+}
+
+/// نوع إشعار مخطط.
+enum PlannedNotificationKind {
+  /// أذان/تنبيه وقت الصلاة نفسه.
+  prayerTime,
+
+  /// تنبيه قبل الصلاة.
+  preAlert,
+
+  /// إشعار إقامة بعد الصلاة.
+  iqama,
+
+  /// تذكير أذكار الصباح/المساء (من إعدادات المرحلة الرابعة).
+  azkarMorning,
+  azkarEvening,
+}
+
+/// إشعار واحد في خطة الجدولة (حساب أوقات نقي قبل تسليمه للحزمة).
+class PlannedNotification {
+  const PlannedNotification({
+    required this.id,
+    required this.kind,
+    required this.when,
+    required this.title,
+    required this.body,
+    this.prayerKey,
+    this.sound = AdhanSound.shortAlert,
+  });
+
+  final int id;
+  final PlannedNotificationKind kind;
+  final DateTime when;
+  final String title;
+  final String body;
+  final PrayerKey? prayerKey;
+  final AdhanSound sound;
+}
+
+/// إعدادات تذكير الأذكار كما حُفظت في المرحلة الرابعة (نسخة منطقية
+/// مستقلة حتى لا يعتمد منطق الصلاة على واجهة الأذكار).
+class AzkarReminderPlan {
+  const AzkarReminderPlan({
+    this.morningEnabled = false,
+    this.morningHour = 6,
+    this.morningMinute = 0,
+    this.eveningEnabled = false,
+    this.eveningHour = 17,
+    this.eveningMinute = 0,
+  });
+
+  final bool morningEnabled;
+  final int morningHour;
+  final int morningMinute;
+  final bool eveningEnabled;
+  final int eveningHour;
+  final int eveningMinute;
+}
+
+/// أقصى أفق جدولة: 14 يوماً من الآن (15 يوماً تقويمياً بحد أقصى).
+/// عند أقصى إعدادات (6 أوقات × تنبيه+وقت+إقامة + تذكيرا أذكار)
+/// المجموع نحو 285 إشعاراً، دون حد سامسونج المُبلّغ
+/// عنه (500 منبه) ودون إغراق النظام. بعد الأفق يلزم فتح التطبيق للتمديد،
+/// ويُقال ذلك للمستخدم صراحة.
+const int scheduleHorizonDays = 14;
+
+/// بناء خطة إشعارات كاملة من المواقيت والإعدادات.
+/// - لا تُجدول أوقات ماضية (تُستبعد عند التخطيط لا عند التسليم).
+/// - الشروق بلا أذان كامل حتى لو اختاره المستخدم خطأً في بيانات قديمة:
+///   يُخفَّض إلى تنبيه قصير لأن الشروق ليس صلاة.
+/// - المعرفات متسلسلة من 100 وفريدة داخل الخطة؛ قبل كل جدولة جديدة
+///   تُلغى الخطة السابقة كلها فلا تتراكم.
+List<PlannedNotification> buildNotificationPlan({
+  required List<DayPrayers> days,
+  required PrayerSettings settings,
+  required AzkarReminderPlan azkar,
+  required DateTime now,
+}) {
+  final plan = <PlannedNotification>[];
+  var nextId = 100;
+
+  void add({
+    required PlannedNotificationKind kind,
+    required DateTime when,
+    required String title,
+    required String body,
+    PrayerKey? prayerKey,
+    AdhanSound sound = AdhanSound.shortAlert,
+  }) {
+    if (!when.isAfter(now)) return;
+    plan.add(
+      PlannedNotification(
+        id: nextId++,
+        kind: kind,
+        when: when,
+        title: title,
+        body: body,
+        prayerKey: prayerKey,
+        sound: sound,
+      ),
+    );
+  }
+
+  final horizonEnd = now.add(const Duration(days: scheduleHorizonDays));
+
+  if (settings.notificationsEnabled) {
+    for (final day in days) {
+      if (day.date.isAfter(horizonEnd)) continue;
+      for (final prayer in day.prayers) {
+        final setting = settings.notificationFor(prayer.key);
+        if (!setting.enabled) continue;
+        final sound = prayer.key == PrayerKey.sunrise &&
+                setting.sound == AdhanSound.fullAdhan
+            ? AdhanSound.shortAlert
+            : setting.sound;
+
+        if (setting.preAlertMinutes > 0) {
+          add(
+            kind: PlannedNotificationKind.preAlert,
+            when: prayer.time
+                .subtract(Duration(minutes: setting.preAlertMinutes)),
+            title: 'اقترب وقت ${prayer.name}',
+            body:
+                '${prayer.name} بعد ${setting.preAlertMinutes} دقيقة (${formatClock(prayer.time)}) – ${day.cityLabel}',
+            prayerKey: prayer.key,
+            sound: AdhanSound.shortAlert,
+          );
+        }
+
+        add(
+          kind: PlannedNotificationKind.prayerTime,
+          when: prayer.time,
+          title: prayer.key == PrayerKey.sunrise
+              ? 'وقت الشروق'
+              : 'حان وقت صلاة ${prayer.name}',
+          body: prayer.key == PrayerKey.sunrise
+              ? 'الشروق ${formatClock(prayer.time)} – ${day.cityLabel}'
+              : '${prayer.name} ${formatClock(prayer.time)} – ${day.cityLabel}',
+          prayerKey: prayer.key,
+          sound: sound,
+        );
+
+        if (setting.iqamaEnabled && prayer.key.isObligatory) {
+          add(
+            kind: PlannedNotificationKind.iqama,
+            when: prayer.time.add(Duration(minutes: setting.iqamaMinutes)),
+            title: 'إقامة صلاة ${prayer.name}',
+            body:
+                'مرّت ${setting.iqamaMinutes} دقيقة على أذان ${prayer.name}',
+            prayerKey: prayer.key,
+            sound: AdhanSound.shortAlert,
+          );
+        }
+      }
+    }
+  }
+
+  // تذكيرات الأذكار يومية على مدى الأفق نفسه بالأوقات المحفوظة.
+  for (var offset = 0; offset <= scheduleHorizonDays; offset++) {
+    final date = DateTime(now.year, now.month, now.day + offset);
+    if (azkar.morningEnabled) {
+      add(
+        kind: PlannedNotificationKind.azkarMorning,
+        when: DateTime(
+          date.year,
+          date.month,
+          date.day,
+          azkar.morningHour,
+          azkar.morningMinute,
+        ),
+        title: 'أذكار الصباح',
+        body: 'ابدأ يومك بأذكار الصباح من رفيق',
+      );
+    }
+    if (azkar.eveningEnabled) {
+      add(
+        kind: PlannedNotificationKind.azkarEvening,
+        when: DateTime(
+          date.year,
+          date.month,
+          date.day,
+          azkar.eveningHour,
+          azkar.eveningMinute,
+        ),
+        title: 'أذكار المساء',
+        body: 'اختم يومك بأذكار المساء من رفيق',
+      );
+    }
+  }
+
+  plan.sort((a, b) => a.when.compareTo(b.when));
+  // إعادة ترقيم بعد الفرز حتى تبقى المعرفات فريدة ومرتبة زمنياً.
+  return [
+    for (var i = 0; i < plan.length; i++)
+      PlannedNotification(
+        id: 100 + i,
+        kind: plan[i].kind,
+        when: plan[i].when,
+        title: plan[i].title,
+        body: plan[i].body,
+        prayerKey: plan[i].prayerKey,
+        sound: plan[i].sound,
+      ),
+  ];
+}
+
+/// بيانات الويدجت كنصوص جاهزة للحفظ عبر home_widget.
+/// `upcoming_entries` قائمة «الاسم|epochMillis|الساعة» مفصولة بـ«;»
+/// حتى يستطيع كود أندرويد الأصلي التقدّم للصلاة التالية وحساب المتبقي
+/// وحده عند كل تحديث، دون فتح التطبيق.
+Map<String, String> buildWidgetData({
+  required List<DayPrayers> days,
+  required DateTime now,
+}) {
+  final today = days.isEmpty ? null : days.first;
+  final upcoming = <PrayerTime>[];
+  for (final day in days) {
+    for (final prayer in day.prayers) {
+      if (prayer.key.isObligatory && prayer.time.isAfter(now)) {
+        upcoming.add(prayer);
+      }
+    }
+  }
+  final next = upcoming.isEmpty ? null : upcoming.first;
+  final entries = upcoming
+      .take(10)
+      .map(
+        (prayer) =>
+            '${prayer.name}|${prayer.time.millisecondsSinceEpoch}|${formatClock(prayer.time)}',
+      )
+      .join(';');
+  final todayLines = today == null
+      ? ''
+      : today.prayers
+          .map((prayer) => '${prayer.name}  ${formatClock(prayer.time)}')
+          .join('\n');
+  return {
+    'city_label': today?.cityLabel ?? '',
+    'hijri_label': today?.hijriLabel ?? '',
+    'next_prayer_name': next?.name ?? 'افتح رفيق لتحديث المواقيت',
+    'next_prayer_time': next == null ? '' : formatClock(next.time),
+    'next_prayer_epoch': '${next?.time.millisecondsSinceEpoch ?? 0}',
+    'remaining_text':
+        next == null ? '' : formatRemainingShort(next.time.difference(now)),
+    'today_prayers': todayLines,
+    'upcoming_entries': entries,
+    'updated_label':
+        'آخر تحديث ${formatClock(now)} – ${now.day}/${now.month}/${now.year}',
+  };
+}

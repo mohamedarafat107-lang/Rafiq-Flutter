@@ -1,14 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/services/prayer_times_service.dart';
 import '../../shared/models/prayer_time.dart';
+import '../prayer/prayer_providers.dart';
 
-final prayerTimesServiceProvider = Provider<PrayerTimesService>(
-  (ref) => PrayerTimesService(),
-);
-
-/// مواقيت اليوم (Aladhan طريقة 5، القاهرة) مع الهجري.
-/// عند فشل الشبكة ترجع الخدمة بيانات تجريبية موسومة isDemo.
-final todayPrayersProvider = FutureProvider<DayPrayers>(
-  (ref) => ref.watch(prayerTimesServiceProvider).fetchToday(),
-);
+/// مواقيت الرئيسية من نظام المرحلة السادسة نفسه (موقع وإعدادات المستخدم)،
+/// لا قاهرة ثابتة بعد اليوم. عند التعذر ترجع الخدمة بيانات تجريبية موسومة.
+final todayPrayersProvider = FutureProvider<DayPrayers>((ref) async {
+  final data = await ref.watch(prayerDaysProvider.future);
+  return data.todayOrFirst;
+});

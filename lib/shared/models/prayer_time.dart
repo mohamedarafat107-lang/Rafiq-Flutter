@@ -1,50 +1,153 @@
-/// نموذج صلاة واحدة بوقتها، ونموذج مواقيت يوم كامل.
-/// منفصل عن الواجهة حتى تبني مرحلة المواقيت القادمة عليه.
+import '../../features/prayer/prayer_models.dart';
+
+/// نموذج صلاة واحدة بوقتها، ونموذج مواقيت يوم كامل (المرحلة السادسة:
+/// ستة أوقات شاملة الشروق، بتاريخ اليوم ومصدر البيانات صراحة).
 class PrayerTime {
-  const PrayerTime({required this.name, required this.time});
+  const PrayerTime({required this.key, required this.time});
 
-  /// اسم الصلاة بالعربية (الفجر، الظهر، ...).
-  final String name;
+  final PrayerKey key;
 
-  /// وقت الصلاة اليوم بالتوقيت المحلي.
+  /// وقت الصلاة بالتوقيت المحلي للجهاز.
   final DateTime time;
+
+  String get name => key.arabicName;
+}
+
+/// مصدر مواقيت معروضة — يُوسم في الواجهة دائماً بصدق.
+enum PrayerTimesSource {
+  /// جُلبت الآن من Aladhan.
+  network,
+
+  /// من التخزين المحلي (نفس الموقع والإعدادات) لعدم توفر الشبكة.
+  cache,
+
+  /// بيانات تجريبية عند تعذر الشبكة والتخزين معاً — ليست مواقيت فعلية.
+  demo,
 }
 
 class DayPrayers {
   const DayPrayers({
+    required this.date,
     required this.prayers,
     required this.cityLabel,
-    required this.isDemo,
+    required this.source,
     this.hijriLabel,
+    this.hijriDay,
   });
 
-  /// الصلوات الخمس مرتبة: الفجر، الظهر، العصر، المغرب، العشاء.
+  /// تاريخ هذا اليوم (بدون وقت) — المواقيت المخزنة لا تُعرض كأنها اليوم
+  /// إلا إذا طابق تاريخها تاريخ اليوم فعلاً.
+  final DateTime date;
+
+  /// الأوقات الستة مرتبة: فجر، شروق، ظهر، عصر، مغرب، عشاء.
   final List<PrayerTime> prayers;
 
-  /// اسم المدينة المعروض بوضوح للمستخدم (القاهرة حالياً).
+  /// اسم الموقع المعروض بوضوح (محافظة مختارة أو «موقعي الحالي»).
   final String cityLabel;
 
-  /// true عند فشل الشبكة: البيانات تجريبية ويجب وسمها صراحة،
-  /// ولا تُعرض أبداً باعتبارها مواقيت فعلية.
-  final bool isDemo;
+  final PrayerTimesSource source;
 
   /// التاريخ الهجري بصيغة عربية، أو null عند تعذر جلبه.
   final String? hijriLabel;
 
-  /// الصلاة القادمة ووقتها، مع الانتقال لفجر الغد بعد العشاء.
-  ({PrayerTime prayer, bool isTomorrow}) nextPrayer(DateTime now) {
+  /// رقم اليوم الهجري لعرضه في تقويم الشهر.
+  final int? hijriDay;
+
+  bool get isDemo => source == PrayerTimesSource.demo;
+  bool get isCached => source == PrayerTimesSource.cache;
+
+  PrayerTime? prayerOf(PrayerKey key) {
     for (final prayer in prayers) {
-      if (prayer.time.isAfter(now)) {
-        return (prayer: prayer, isTomorrow: false);
-      }
+      if (prayer.key == key) return prayer;
     }
-    final fajr = prayers.first;
-    return (
-      prayer: PrayerTime(
-        name: fajr.name,
-        time: fajr.time.add(const Duration(days: 1)),
-      ),
-      isTomorrow: true,
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'date': _dateKey(date),
+        'cityLabel': cityLabel,
+        'hijriLabel': hijriLabel,
+        'hijriDay': hijriDay,
+        'prayers': [
+          for (final prayer in prayers)
+            {
+              'key': prayer.key.name,
+              'hour': prayer.time.hour,
+              'minute': prayer.time.minute,
+            },
+        ],
+      };
+
+  factory DayPrayers.fromJson(
+    Map<String, dynamic> json, {
+    required PrayerTimesSource source,
+  }) {
+    final parts = (json['date'] as String).split('-');
+    final date = DateTime(
+      int.parse(parts[0]),
+      int.parse(parts[1]),
+      int.parse(parts[2]),
+    );
+    final prayers = <PrayerTime>[];
+    for (final raw in (json['prayers'] as List? ?? const [])) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      final key = PrayerKey.fromName(map['key'] as String? ?? '');
+      if (key == null) continue;
+      prayers.add(
+        PrayerTime(
+          key: key,
+          time: DateTime(
+            date.year,
+            date.month,
+            date.day,
+            (map['hour'] as num).toInt(),
+            (map['minute'] as num).toInt(),
+          ),
+        ),
+      );
+    }
+    prayers.sort((a, b) => a.key.index.compareTo(b.key.index));
+    return DayPrayers(
+      date: date,
+      prayers: prayers,
+      cityLabel: json['cityLabel'] as String? ?? '',
+      source: source,
+      hijriLabel: json['hijriLabel'] as String?,
+      hijriDay: (json['hijriDay'] as num?)?.toInt(),
     );
   }
+
+  static String _dateKey(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+}
+
+/// نتيجة جلب مواقيت عدة أيام متتالية (اليوم + أيام قادمة للجدولة والويدجت).
+class PrayerDaysData {
+  const PrayerDaysData({
+    required this.days,
+    required this.source,
+    this.fetchedAt,
+  });
+
+  /// أيام مرتبة تصاعدياً بالتاريخ، أولها اليوم عادة.
+  final List<DayPrayers> days;
+  final PrayerTimesSource source;
+
+  /// وقت جلب البيانات من الشبكة (أو وقت تخزينها إن كانت من التخزين).
+  final DateTime? fetchedAt;
+
+  DayPrayers? dayOf(DateTime date) {
+    for (final day in days) {
+      if (day.date.year == date.year &&
+          day.date.month == date.month &&
+          day.date.day == date.day) {
+        return day;
+      }
+    }
+    return null;
+  }
+
+  DayPrayers get todayOrFirst => dayOf(DateTime.now()) ?? days.first;
 }
