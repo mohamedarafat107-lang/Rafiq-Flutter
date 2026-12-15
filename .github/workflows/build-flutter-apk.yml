@@ -43,6 +43,10 @@ jobs:
             cp -r /tmp/rafiq-gen/android/gradle android/
             cp /tmp/rafiq-gen/android/gradlew /tmp/rafiq-gen/android/gradlew.bat android/
             chmod +x android/gradlew
+            # لا نأخذ إصدار Gradle الافتراضي من Flutter (8.12) لأنه أقل
+            # من حد AGP 8.11.1 الأدنى (8.13) — نثبّت 8.14 صراحة.
+            sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
+            cat android/gradle/wrapper/gradle-wrapper.properties
             if [ ! -d android/app/src/main/res/mipmap-hdpi ]; then
               cp -r /tmp/rafiq-gen/android/app/src/main/res/mipmap-* android/app/src/main/res/
             fi
