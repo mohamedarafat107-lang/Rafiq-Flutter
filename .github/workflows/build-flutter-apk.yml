@@ -74,8 +74,10 @@ jobs:
       # حتى لا تخرج نسخة لا تتثبّت فوق الحالية.
       - name: Verify APK is signed with the fixed key (fail otherwise)
         run: |
-          KEY_FP=$(keytool -list -v -keystore debug.keystore.p12 -storetype PKCS12 -storepass android -alias androiddebugkey | grep -i 'SHA256:' | head -1 | sed 's/.*SHA256: *//' | tr -d ' :')
-          APK_FP=$(keytool -printcert -jarfile rafiq.apk | grep -i 'SHA256:' | head -1 | sed 's/.*SHA256: *//' | tr -d ' :')
+          KEY_FP=$(keytool -list -v -keystore debug.keystore.p12 -storetype PKCS12 -storepass android -alias androiddebugkey | grep -i 'SHA256:' | head -1 | sed 's/.*SHA256: *//' | tr -d ' :' | tr 'a-f' 'A-F')
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          echo "apksigner: $APKSIGNER"
+          APK_FP=$("$APKSIGNER" verify --print-certs rafiq.apk | grep -i 'SHA-256 digest' | head -1 | sed 's/.*: *//' | tr -d ' :' | tr 'a-f' 'A-F')
           echo "keystore fingerprint: $KEY_FP"
           echo "apk fingerprint:      $APK_FP"
           if [ -z "$KEY_FP" ] || [ "$KEY_FP" != "$APK_FP" ]; then
