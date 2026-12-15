@@ -26,26 +26,28 @@ class SettingsScreen extends ConsumerWidget {
                   title: Text('المظهر'),
                   subtitle: Text('فاتح عاجي أو داكن أخضر عميق'),
                 ),
-                RadioListTile<ThemeMode>(
-                  title: const Text('حسب النظام'),
-                  value: ThemeMode.system,
+                // RadioGroup هو الأسلوب الحديث؛ groupValue/onChanged
+                // على كل RadioListTile مهجورة منذ Flutter 3.35.
+                RadioGroup<ThemeMode>(
                   groupValue: mode,
                   onChanged: (v) =>
                       ref.read(themeModeProvider.notifier).state = v!,
-                ),
-                RadioListTile<ThemeMode>(
-                  title: const Text('فاتح'),
-                  value: ThemeMode.light,
-                  groupValue: mode,
-                  onChanged: (v) =>
-                      ref.read(themeModeProvider.notifier).state = v!,
-                ),
-                RadioListTile<ThemeMode>(
-                  title: const Text('داكن'),
-                  value: ThemeMode.dark,
-                  groupValue: mode,
-                  onChanged: (v) =>
-                      ref.read(themeModeProvider.notifier).state = v!,
+                  child: const Column(
+                    children: [
+                      RadioListTile<ThemeMode>(
+                        title: Text('حسب النظام'),
+                        value: ThemeMode.system,
+                      ),
+                      RadioListTile<ThemeMode>(
+                        title: Text('فاتح'),
+                        value: ThemeMode.light,
+                      ),
+                      RadioListTile<ThemeMode>(
+                        title: Text('داكن'),
+                        value: ThemeMode.dark,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
