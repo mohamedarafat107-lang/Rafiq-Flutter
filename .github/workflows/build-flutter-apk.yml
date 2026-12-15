@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v2.0.0-phase1)"
+        description: "Release tag (e.g. v2.0.1-phase2)"
         required: false
-        default: "v2.0.0-phase1"
+        default: "v2.0.1-phase2"
 
 permissions:
   contents: write
