@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- حماية موارد الإشعارات والويدجت من حذف R8 في بناء الإصدار:
+     صوت الأذان وأيقونة الإشعار وتخطيط الويدجت تُستدعى بالاسم -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/adhan_haram,@drawable/ic_stat_rafiq,@layout/widget_prayer,@xml/widget_prayer_info,@mipmap/ic_launcher" />
