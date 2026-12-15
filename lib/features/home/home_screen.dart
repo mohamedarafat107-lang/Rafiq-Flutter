@@ -7,20 +7,22 @@ import '../../app/navigation_provider.dart';
 import '../../app/theme/colors.dart';
 import '../../app/theme/typography.dart';
 import '../../shared/models/prayer_time.dart';
+import '../prayer/prayer_logic.dart';
+import '../prayer/prayer_providers.dart';
+import '../prayer/prayer_screen.dart' show prayerIcon;
 import '../settings/settings_screen.dart';
 import '../tasbeeh/tasbeeh_screen.dart';
 import 'daily_dhikr.dart';
-import 'home_providers.dart';
 
-/// الواجهة الرئيسية (المرحلة الثانية): ترحيب وتاريخان، بطاقة مواقيت
-/// بعدّاد حي وتمييز الصلاة القادمة، ذكر يومي موثّق، ووصول سريع.
-/// المواقيت حقيقية من Aladhan طريقة 5 للقاهرة؛ GPS في مرحلة المواقيت.
+/// الواجهة الرئيسية: ترحيب وتاريخان، بطاقة مواقيت بعدّاد حي وتمييز
+/// الصلاة القادمة، ذكر يومي موثّق، ووصول سريع. المواقيت من نظام
+/// المرحلة السادسة (موقع المستخدم وإعداداته) لا مدينة ثابتة.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final prayersAsync = ref.watch(todayPrayersProvider);
+    final prayersAsync = ref.watch(prayerDaysProvider);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Rafiq – رفيق'),
@@ -46,7 +48,7 @@ class HomeScreen extends ConsumerWidget {
                   _FadeSlide(
                     index: 0,
                     child: _WelcomeHeader(
-                      hijriLabel: prayersAsync.valueOrNull?.hijriLabel,
+                      hijriLabel: prayersAsync.valueOrNull?.todayOrFirst.hijriLabel,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -55,7 +57,7 @@ class HomeScreen extends ConsumerWidget {
                     child: prayersAsync.when(
                       loading: () => const _PrayerCardSkeleton(),
                       error: (_, __) => const _PrayerCardSkeleton(),
-                      data: (day) => _PrayerCard(day: day),
+                      data: (data) => _PrayerCard(data: data),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -157,9 +159,9 @@ class _PrayerCardSkeleton extends StatelessWidget {
 }
 
 class _PrayerCard extends StatefulWidget {
-  const _PrayerCard({required this.day});
+  const _PrayerCard({required this.data});
 
-  final DayPrayers day;
+  final PrayerDaysData data;
 
   @override
   State<_PrayerCard> createState() => _PrayerCardState();
@@ -183,26 +185,14 @@ class _PrayerCardState extends State<_PrayerCard> {
     super.dispose();
   }
 
-  static String _clock(DateTime t) {
-    final hour12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    final minute = t.minute.toString().padLeft(2, '0');
-    final suffix = t.hour < 12 ? 'ص' : 'م';
-    return '$hour12:$minute $suffix';
-  }
-
-  static String _countdown(Duration d) {
-    final h = d.inHours.toString().padLeft(2, '0');
-    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return '$h:$m:$s';
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final day = widget.day;
-    final next = day.nextPrayer(_now);
-    final remaining = next.prayer.time.difference(_now);
+    final data = widget.data;
+    final day = data.todayOrFirst;
+    final next = nextObligatoryPrayer(data.days, _now);
+    final remaining = next?.prayer.time.difference(_now) ?? Duration.zero;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
@@ -225,9 +215,14 @@ class _PrayerCardState extends State<_PrayerCard> {
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
-                  day.isDemo
-                      ? '${day.cityLabel} • بيانات تجريبية (لا يوجد اتصال)'
-                      : '${day.cityLabel} • مواقيت اليوم',
+                  switch (data.source) {
+                    PrayerTimesSource.network =>
+                      '${day.cityLabel} • مواقيت اليوم',
+                    PrayerTimesSource.cache =>
+                      '${day.cityLabel} • مواقيت محفوظة (دون اتصال)',
+                    PrayerTimesSource.demo =>
+                      '${day.cityLabel} • بيانات تجريبية (لا يوجد اتصال)',
+                  },
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: RafiqColors.creamText),
                 ),
@@ -236,22 +231,24 @@ class _PrayerCardState extends State<_PrayerCard> {
           ),
           const SizedBox(height: 10),
           Text(
-            next.isTomorrow
-                ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
-                : 'الصلاة القادمة: ${next.prayer.name}',
+            next == null
+                ? 'افتح رفيق متصلاً لتحديث المواقيت'
+                : next.isTomorrow
+                    ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
+                    : 'الصلاة القادمة: ${next.prayer.name}',
             style: RafiqTypography.amiri(
               fontSize: 26,
               color: RafiqColors.goldPale,
             ),
           ),
           Text(
-            _clock(next.prayer.time),
+            next == null ? '' : formatClock(next.prayer.time),
             style: theme.textTheme.titleMedium
                 ?.copyWith(color: RafiqColors.creamText),
           ),
           const SizedBox(height: 6),
           Text(
-            _countdown(remaining.isNegative ? Duration.zero : remaining),
+            formatCountdown(remaining),
             style: const TextStyle(
               fontSize: 44,
               fontWeight: FontWeight.w700,
@@ -270,8 +267,10 @@ class _PrayerCardState extends State<_PrayerCard> {
           for (final prayer in day.prayers)
             _PrayerRow(
               prayer: prayer,
-              isNext: !next.isTomorrow && prayer.name == next.prayer.name,
-              clock: _clock(prayer.time),
+              isNext: next != null &&
+                  !next.isTomorrow &&
+                  prayer.key == next.prayer.key,
+              clock: formatClock(prayer.time),
             ),
           if (day.isDemo) ...[
             const SizedBox(height: 8),
@@ -319,7 +318,7 @@ class _PrayerRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.mosque_outlined, size: 18, color: color),
+              Icon(prayerIcon(prayer.key), size: 18, color: color),
               const SizedBox(width: 8),
               Text(
                 prayer.name,
