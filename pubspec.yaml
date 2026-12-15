@@ -2,7 +2,7 @@ name: rafiq
 description: "Rafiq - رفيق: تطبيق إسلامي للصلاة والعبادات (إعادة بناء Flutter، المرحلة الأولى)"
 publish_to: 'none'
 # versionCode (الرقم بعد +) أعلى من v1.3.3 (8) حتى يتثبّت فوق النسخة الحالية
-version: 2.0.0+9
+version: 2.0.1+10
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -17,6 +17,8 @@ dependencies:
   # Tajawal وAmiri مؤقتاً عبر google_fonts في المرحلة الأولى؛
   # الهدف النهائي خطوط مضمّنة في assets/fonts حتى يعمل التطبيق دون نت.
   google_fonts: ^6.2.1
+  # مواقيت Aladhan والتاريخ الهجري (المرحلة الثانية)
+  http: ^1.2.2
 
 dev_dependencies:
   flutter_test:
