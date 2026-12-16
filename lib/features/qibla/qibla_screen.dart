@@ -108,9 +108,23 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
     _accelSub = null;
     _magSub = null;
     _sensorWatchdog?.cancel();
+    // لا نعرض اتجاهاً قديماً على أنه حي عند العودة للتبويب، ولا
+    // نخلط أول قراءة جديدة بمتجهات منَعّمة من جلسة سابقة.
+    _accel = null;
+    _mag = null;
+    _compass = null;
+    _hasHeading = false;
+    _wasAligned = false;
   }
 
   void _onSensorError() {
+    // إلغاء الاشتراكين وتصفيرهما حتى تنجح إعادة المحاولة عند
+    // العودة للتبويب؛ بدونهما يمنع حارس _startCompass أي إعادة بدء.
+    _accelSub?.cancel();
+    _magSub?.cancel();
+    _accelSub = null;
+    _magSub = null;
+    _sensorWatchdog?.cancel();
     if (!mounted) return;
     setState(() {
       _sensorError = true;
