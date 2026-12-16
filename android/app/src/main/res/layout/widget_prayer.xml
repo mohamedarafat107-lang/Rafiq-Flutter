@@ -92,6 +92,7 @@
 
     <TextView
         android:id="@+id/widget_today"
+            android:text="افتح رفيق لتحديث المواقيت"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
