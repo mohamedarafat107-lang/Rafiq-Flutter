@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.util.Log
+import android.view.View
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
@@ -68,6 +70,8 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         val next = parseUpcoming(widgetData.getString("upcoming_entries", "") ?: "")
             .firstOrNull { it.epochMillis > now }
 
+        // لا نص فارغاً أبداً: الويدجت بلا بيانات يعرض هوية رفيق
+        // ودعوة فتح التطبيق، لا فراغاً يبدو عطلاً.
         views.setTextViewText(R.id.widget_city, city)
         views.setTextViewText(R.id.widget_hijri, hijri)
         if (next != null) {
@@ -77,18 +81,34 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
                 R.id.widget_remaining,
                 formatRemaining(next.epochMillis - now)
             )
+            views.setViewVisibility(R.id.widget_remaining, View.VISIBLE)
         } else {
             val fallbackName =
-                widgetData.getString("next_prayer_name", "افتح رفيق لتحديث المواقيت")
+                widgetData.getString("next_prayer_name", null)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "افتح رفيق لتحديث المواقيت"
             views.setTextViewText(R.id.widget_next_name, fallbackName)
             views.setTextViewText(R.id.widget_next_time, "")
-            views.setTextViewText(
+            val remaining = widgetData.getString("remaining_text", "") ?: ""
+            views.setTextViewText(R.id.widget_remaining, remaining)
+            views.setViewVisibility(
                 R.id.widget_remaining,
-                widgetData.getString("remaining_text", "") ?: ""
+                if (remaining.isBlank()) View.GONE else View.VISIBLE
             )
         }
-        views.setTextViewText(R.id.widget_today, todayPrayers)
-        views.setTextViewText(R.id.widget_updated, updated)
+        views.setTextViewText(
+            R.id.widget_today,
+            todayPrayers.ifBlank { "افتح رفيق لتحديث المواقيت" }
+        )
+        views.setTextViewText(
+            R.id.widget_updated,
+            updated.ifBlank { "رفيق – مواقيت الصلاة" }
+        )
+        Log.d(
+            TAG,
+            "buildViews next=${next?.name} city=$city " +
+                "todayBlank=${todayPrayers.isBlank()}"
+        )
 
         // الضغط على الويدجت يفتح التطبيق.
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -169,6 +189,7 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
     }
 
     companion object {
+        private const val TAG = "RafiqWidget"
         const val ACTION_REFRESH = "com.arafat.rafiq.WIDGET_REFRESH"
         private const val REFRESH_REQUEST_CODE = 6101
     }
