@@ -49,10 +49,16 @@ class _CustomListScreenState extends ConsumerState<CustomListScreen> {
         for (final item in category.items)
           if (_selected.contains(item.id)) item.id,
     ];
+    final previousIds = ref.read(azkarCustomListProvider).ids;
     await ref.read(azkarCustomListProvider.notifier).save(
           name: _nameController.text,
           ids: orderedIds,
         );
+    // التقدم المحفوظ موضع داخل القائمة؛ إن تغيّرت الأذكار صار الموضع
+    // يشير لذكر آخر، فنمسحه لتبدأ القائمة الجديدة من أولها.
+    if (previousIds.join(',') != orderedIds.join(',')) {
+      await ref.read(azkarProgressProvider.notifier).clear('custom');
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('حُفظت قائمتك (${orderedIds.length} ذكر)')),
