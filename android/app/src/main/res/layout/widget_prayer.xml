@@ -83,7 +83,9 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
+    <!-- فاصل ذهبي: TextView لا View، لأن RemoteViews لا يدعم
+         android.view.View ويفشل نفخ التخطيط كله في المشغّل -->
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="10dp"
