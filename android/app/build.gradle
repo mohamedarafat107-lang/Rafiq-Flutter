@@ -47,9 +47,12 @@ android {
             signingConfig = signingConfigs.debug
         }
         release {
-            // مؤقتاً حتى إعداد مفتاح إصدار المتجر؛ نفس المفتاح الثابت
-            // حتى لا تنكسر سلسلة التحديث فوق النسخة الحالية.
+            // نفس المفتاح الثابت حتى يتثبّت فوق الحالية وتعدي بوابة البصمة.
+            // Release = AOT سريع سلس بدل Debug البطيء.
             signingConfig = signingConfigs.debug
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
