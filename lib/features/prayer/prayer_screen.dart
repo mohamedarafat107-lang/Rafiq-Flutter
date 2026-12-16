@@ -26,7 +26,7 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   late DateTime _selectedDate;
   late DateTime _visibleMonth;
   Timer? _timer;
-  DateTime _now = DateTime.now();
+  final ValueNotifier<DateTime> _now = ValueNotifier(DateTime.now());
 
   static const _weekdays = [
     'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
@@ -43,7 +43,7 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
     _selectedDate = DateTime(now.year, now.month, now.day);
     _visibleMonth = DateTime(now.year, now.month);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
+      if (mounted) _now.value = DateTime.now(); // يعيد بناء العدّاد فقط لا الشاشة
     });
     // تحديث صامت لإحداثيات GPS إن تحرك المستخدم (دون طلب إذن مفاجئ).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -54,6 +54,7 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _now.dispose();
     super.dispose();
   }
 
@@ -129,10 +130,13 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                   daysAsync.when(
                     loading: () => const _LoadingCard(),
                     error: (_, __) => const _ErrorCard(),
-                    data: (data) => _NextPrayerHero(
-                      data: data,
-                      now: _now,
-                      dateLabel: _dateLabel(_now),
+                    data: (data) => ValueListenableBuilder<DateTime>(
+                      valueListenable: _now,
+                      builder: (_, now, __) => _NextPrayerHero(
+                        data: data,
+                        now: now,
+                        dateLabel: _dateLabel(now),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -167,10 +171,13 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                           ),
                         );
                       }
-                      return _DayTimesCard(
-                        day: selected,
-                        now: _now,
-                        isToday: _selectedIsToday,
+                      return ValueListenableBuilder<DateTime>(
+                        valueListenable: _now,
+                        builder: (_, now, __) => _DayTimesCard(
+                          day: selected,
+                          now: now,
+                          isToday: _selectedIsToday,
+                        ),
                       );
                     },
                   ),
