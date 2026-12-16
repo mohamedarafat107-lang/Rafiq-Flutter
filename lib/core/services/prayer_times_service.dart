@@ -39,24 +39,35 @@ class PrayerTimesService {
     }
 
     final allDays = <DayPrayers>[];
-    var source = PrayerTimesSource.network;
     DateTime? fetchedAt;
     for (final month in months) {
       final result = await fetchMonth(settings, month.year, month.month);
       allDays.addAll(result.days);
-      if (result.source == PrayerTimesSource.cache) {
-        source = PrayerTimesSource.cache;
+      // أقدم وقت جلب بين الشهور الفعلية هو الأصدق لعمر البيانات كلها.
+      final resultFetchedAt = result.fetchedAt;
+      if (result.source != PrayerTimesSource.demo &&
+          resultFetchedAt != null &&
+          (fetchedAt == null || resultFetchedAt.isBefore(fetchedAt))) {
+        fetchedAt = resultFetchedAt;
       }
-      if (result.source == PrayerTimesSource.demo) {
-        source = PrayerTimesSource.demo;
-      }
-      fetchedAt ??= result.fetchedAt;
     }
 
+    // نافذة الأيام الفعلية فقط: يوم تجريبي من شهر بلا شبكة ولا تخزين
+    // (عند عبور نهاية الشهر مثلاً) لا يدخل النافذة أبداً، حتى لا يُجدول
+    // منه أذان ولا يلغي أذان أيام فعلية موجودة في الشهر الآخر. المصدر
+    // يُشتق من الأيام الباقية نفسها لا من ترتيب جلب الشهور.
     final window = allDays
-        .where((day) => !day.date.isBefore(today) && !day.date.isAfter(end))
+        .where(
+          (day) =>
+              day.source != PrayerTimesSource.demo &&
+              !day.date.isBefore(today) &&
+              !day.date.isAfter(end),
+        )
         .toList()
       ..sort((a, b) => a.date.compareTo(b.date));
+    final source = window.any((day) => day.source == PrayerTimesSource.cache)
+        ? PrayerTimesSource.cache
+        : PrayerTimesSource.network;
 
     // إن لم يحتوِ النطاق على اليوم فعلاً (تخزين قديم أو فشل كامل)
     // لا نخترع مواقيت: نرجع التجريبي الموسوم صراحة.
