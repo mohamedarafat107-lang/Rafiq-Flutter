@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v2.0.9-e2)"
+        description: "Release tag (e.g. v2.0.10-e5)"
         required: false
-        default: "v2.0.9-e2"
+        default: "v2.0.10-e5"
 
 permissions:
   contents: write
@@ -63,6 +63,9 @@ jobs:
         # لا تفشل الخطوة على infos/warnings، لكن الأخطاء الحقيقية
         # (errors) ما زالت توقف البناء.
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
 
       - name: Build release APK (fixed signing key)
         run: flutter build apk --release
