@@ -59,7 +59,8 @@ Map<String, String> aladhanCalendarQuery(PrayerSettings settings) {
     for (final prayer in day.prayers) {
       if (!prayer.key.isObligatory) continue;
       if (prayer.time.isAfter(now)) {
-        final isTomorrow = prayer.time.day != now.day ||
+        final isTomorrow =
+            prayer.time.day != now.day ||
             prayer.time.month != now.month ||
             prayer.time.year != now.year;
         return (prayer: prayer, isTomorrow: isTomorrow);
@@ -161,12 +162,62 @@ class AzkarReminderPlan {
 /// ويُقال ذلك للمستخدم صراحة.
 const int scheduleHorizonDays = 14;
 
+/// أول معرف في نطاق المعرفات الحتمية (E2). النطاق القديم قبل E2 كان
+/// تسلسلياً من 100 (حتى ~384)، ومعرف الاختبار الفوري 9999؛ لا تداخل.
+const int deterministicIdBase = 1000000;
+
+/// خانات محجوزة لكل يوم تقويمي: 6 صلوات × 3 أنواع (مبكر/وقت/إقامة)
+/// + تذكيرا أذكار = 20 مستخدمة من 32، والباقي احتياطي مستقبلي.
+const int notificationSlotsPerDay = 32;
+
+/// معرف حتمي ثابت لإشعار واحد: يعتمد فقط على تاريخ الصلاة المرجعي
+/// (يوم الصلاة لا لحظة التنبيه، فالمبكر قبل منتصف الليل لا يغيّر
+/// معرفه) ونوعه وصلاته — لا على الجيل ولا ترتيب الخطة ولا المدينة
+/// ولا طريقة الحساب. لذلك إعادة جدولة نفس الإشعار بوقت جديد تستبدله
+/// في النظام بدل تكراره، وتغيير الإعدادات لا يبدّل معرفات الباقين.
+///
+/// التخطيط: [deterministicIdBase] + رقم اليوم منذ 2020-01-01 × 32
+/// + خانة (صلاة: index×3 + 0 مبكر/1 وقت/2 إقامة، أذكار صباح 18،
+/// مساء 19). ضمن int أندرويد لعقود، وبلا تصادم بالبناء.
+int deterministicNotificationId({
+  required DateTime anchorDate,
+  required PlannedNotificationKind kind,
+  PrayerKey? prayerKey,
+}) {
+  final dayNumber = DateTime.utc(
+    anchorDate.year,
+    anchorDate.month,
+    anchorDate.day,
+  ).difference(DateTime.utc(2020)).inDays;
+  final int slot;
+  switch (kind) {
+    case PlannedNotificationKind.preAlert:
+      slot = prayerKey!.index * 3;
+    case PlannedNotificationKind.prayerTime:
+      slot = prayerKey!.index * 3 + 1;
+    case PlannedNotificationKind.iqama:
+      slot = prayerKey!.index * 3 + 2;
+    case PlannedNotificationKind.azkarMorning:
+      slot = 18;
+    case PlannedNotificationKind.azkarEvening:
+      slot = 19;
+  }
+  return deterministicIdBase + dayNumber * notificationSlotsPerDay + slot;
+}
+
+/// هل المعرف من نطاق E2 الحتمي؟ (لتمييز إشعاراتنا عند إلغاء الزائد)
+bool isDeterministicNotificationId(int id) => id >= deterministicIdBase;
+
+/// نطاق معرفات ما قبل E2 التسلسلية (100 + حتى 285 إشعاراً، بهامش أمان).
+bool isLegacyNotificationId(int id) => id >= 100 && id < 500;
+
 /// بناء خطة إشعارات كاملة من المواقيت والإعدادات.
 /// - لا تُجدول أوقات ماضية (تُستبعد عند التخطيط لا عند التسليم).
 /// - الشروق بلا أذان كامل حتى لو اختاره المستخدم خطأً في بيانات قديمة:
 ///   يُخفَّض إلى تنبيه قصير لأن الشروق ليس صلاة.
-/// - المعرفات متسلسلة من 100 وفريدة داخل الخطة؛ قبل كل جدولة جديدة
-///   تُلغى الخطة السابقة كلها فلا تتراكم.
+/// - المعرفات حتمية ثابتة (E2، انظر [deterministicNotificationId])،
+///   فإعادة المزامنة تستبدل لا تكرر، ومحرك المزامنة يجدول الجديد ثم
+///   يتحقق ثم يلغي الزائد فقط.
 List<PlannedNotification> buildNotificationPlan({
   required List<DayPrayers> days,
   required PrayerSettings settings,
@@ -174,11 +225,11 @@ List<PlannedNotification> buildNotificationPlan({
   required DateTime now,
 }) {
   final plan = <PlannedNotification>[];
-  var nextId = 100;
 
   void add({
     required PlannedNotificationKind kind,
     required DateTime when,
+    required DateTime anchorDate,
     required String title,
     required String body,
     PrayerKey? prayerKey,
@@ -187,7 +238,11 @@ List<PlannedNotification> buildNotificationPlan({
     if (!when.isAfter(now)) return;
     plan.add(
       PlannedNotification(
-        id: nextId++,
+        id: deterministicNotificationId(
+          anchorDate: anchorDate,
+          kind: kind,
+          prayerKey: prayerKey,
+        ),
         kind: kind,
         when: when,
         title: title,
@@ -206,7 +261,8 @@ List<PlannedNotification> buildNotificationPlan({
       for (final prayer in day.prayers) {
         final setting = settings.notificationFor(prayer.key);
         if (!setting.enabled) continue;
-        final sound = prayer.key == PrayerKey.sunrise &&
+        final sound =
+            prayer.key == PrayerKey.sunrise &&
                 setting.sound == AdhanSound.fullAdhan
             ? AdhanSound.shortAlert
             : setting.sound;
@@ -214,8 +270,10 @@ List<PlannedNotification> buildNotificationPlan({
         if (setting.preAlertMinutes > 0) {
           add(
             kind: PlannedNotificationKind.preAlert,
-            when: prayer.time
-                .subtract(Duration(minutes: setting.preAlertMinutes)),
+            anchorDate: day.date,
+            when: prayer.time.subtract(
+              Duration(minutes: setting.preAlertMinutes),
+            ),
             title: 'اقترب وقت ${prayer.name}',
             body:
                 '${prayer.name} بعد ${setting.preAlertMinutes} دقيقة (${formatClock(prayer.time)}) – ${day.cityLabel}',
@@ -226,6 +284,7 @@ List<PlannedNotification> buildNotificationPlan({
 
         add(
           kind: PlannedNotificationKind.prayerTime,
+          anchorDate: day.date,
           when: prayer.time,
           title: prayer.key == PrayerKey.sunrise
               ? 'وقت الشروق'
@@ -240,10 +299,10 @@ List<PlannedNotification> buildNotificationPlan({
         if (setting.iqamaEnabled && prayer.key.isObligatory) {
           add(
             kind: PlannedNotificationKind.iqama,
+            anchorDate: day.date,
             when: prayer.time.add(Duration(minutes: setting.iqamaMinutes)),
             title: 'إقامة صلاة ${prayer.name}',
-            body:
-                'مرّت ${setting.iqamaMinutes} دقيقة على أذان ${prayer.name}',
+            body: 'مرّت ${setting.iqamaMinutes} دقيقة على أذان ${prayer.name}',
             prayerKey: prayer.key,
             sound: AdhanSound.shortAlert,
           );
@@ -258,6 +317,7 @@ List<PlannedNotification> buildNotificationPlan({
     if (azkar.morningEnabled) {
       add(
         kind: PlannedNotificationKind.azkarMorning,
+        anchorDate: date,
         when: DateTime(
           date.year,
           date.month,
@@ -272,6 +332,7 @@ List<PlannedNotification> buildNotificationPlan({
     if (azkar.eveningEnabled) {
       add(
         kind: PlannedNotificationKind.azkarEvening,
+        anchorDate: date,
         when: DateTime(
           date.year,
           date.month,
@@ -286,19 +347,8 @@ List<PlannedNotification> buildNotificationPlan({
   }
 
   plan.sort((a, b) => a.when.compareTo(b.when));
-  // إعادة ترقيم بعد الفرز حتى تبقى المعرفات فريدة ومرتبة زمنياً.
-  return [
-    for (var i = 0; i < plan.length; i++)
-      PlannedNotification(
-        id: 100 + i,
-        kind: plan[i].kind,
-        when: plan[i].when,
-        title: plan[i].title,
-        body: plan[i].body,
-        prayerKey: plan[i].prayerKey,
-        sound: plan[i].sound,
-      ),
-  ];
+  // المعرفات حتمية أصلاً: لا إعادة ترقيم بعد الفرز (E2).
+  return plan;
 }
 
 /// بيانات الويدجت كنصوص جاهزة للحفظ عبر home_widget.
@@ -329,16 +379,17 @@ Map<String, String> buildWidgetData({
   final todayLines = today == null
       ? ''
       : today.prayers
-          .map((prayer) => '${prayer.name}  ${formatClock(prayer.time)}')
-          .join('\n');
+            .map((prayer) => '${prayer.name}  ${formatClock(prayer.time)}')
+            .join('\n');
   return {
     'city_label': today?.cityLabel ?? '',
     'hijri_label': today?.hijriLabel ?? '',
     'next_prayer_name': next?.name ?? 'افتح رفيق لتحديث المواقيت',
     'next_prayer_time': next == null ? '' : formatClock(next.time),
     'next_prayer_epoch': '${next?.time.millisecondsSinceEpoch ?? 0}',
-    'remaining_text':
-        next == null ? '' : formatRemainingShort(next.time.difference(now)),
+    'remaining_text': next == null
+        ? ''
+        : formatRemainingShort(next.time.difference(now)),
     'today_prayers': todayLines,
     'upcoming_entries': entries,
     'updated_label':
