@@ -48,8 +48,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   }
 
   void _snack(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _update(PrayerSettings settings) =>
@@ -110,8 +111,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
         error: (_, __) => const Center(child: Text('تعذر تحميل الإعدادات')),
         data: (settings) => LayoutBuilder(
           builder: (context, constraints) {
-            final maxWidth =
-                constraints.maxWidth > 640 ? 640.0 : double.infinity;
+            final maxWidth = constraints.maxWidth > 640
+                ? 640.0
+                : double.infinity;
             return Center(
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: maxWidth),
@@ -199,8 +201,8 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
             title: Text(
               settings.hasGpsLocation
                   ? 'إحداثيات GPS المحفوظة: '
-                      '${settings.gpsLatitude!.toStringAsFixed(4)}، '
-                      '${settings.gpsLongitude!.toStringAsFixed(4)}'
+                        '${settings.gpsLatitude!.toStringAsFixed(4)}، '
+                        '${settings.gpsLongitude!.toStringAsFixed(4)}'
                   : 'لم يُحدد موقع GPS بعد',
             ),
             subtitle: Text('المواقيت الحالية محسوبة على: ${location.label}'),
@@ -250,8 +252,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
 
   Future<void> _locateWithGps() async {
     setState(() => _locating = true);
-    final error =
-        await ref.read(prayerSettingsProvider.notifier).useGpsLocation();
+    final error = await ref
+        .read(prayerSettingsProvider.notifier)
+        .useGpsLocation();
     if (!mounted) return;
     setState(() => _locating = false);
     _snack(error ?? 'تم تحديد موقعك، والمواقيت والأذان على إحداثياتك الآن');
@@ -342,11 +345,8 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                     onPressed: settings.tuneFor(key) <= -30
                         ? null
                         : () => _update(
-                              settings.withTune(
-                                key,
-                                settings.tuneFor(key) - 1,
-                              ),
-                            ),
+                            settings.withTune(key, settings.tuneFor(key) - 1),
+                          ),
                   ),
                   SizedBox(
                     width: 52,
@@ -363,11 +363,8 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                     onPressed: settings.tuneFor(key) >= 30
                         ? null
                         : () => _update(
-                              settings.withTune(
-                                key,
-                                settings.tuneFor(key) + 1,
-                              ),
-                            ),
+                            settings.withTune(key, settings.tuneFor(key) + 1),
+                          ),
                   ),
                 ],
               ),
@@ -411,8 +408,8 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
               _notificationsEnabledInSystem == null
                   ? 'جارٍ التحقق…'
                   : _notificationsEnabledInSystem!
-                      ? 'ممنوح — الإشعارات تظهر'
-                      : 'غير ممنوح — لن يظهر أذان ولا تنبيه حتى تمنحه',
+                  ? 'ممنوح — الإشعارات تظهر'
+                  : 'غير ممنوح — لن يظهر أذان ولا تنبيه حتى تمنحه',
             ),
             trailing: _notificationsEnabledInSystem == true
                 ? null
@@ -445,9 +442,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
               _exactSchedulingAllowed == null
                   ? 'جارٍ التحقق…'
                   : _exactSchedulingAllowed!
-                      ? 'مسموحة — الأذان على الوقت تماماً'
-                      : 'غير مسموحة — قد يتأخر الإشعار دقائق. '
-                          'امنح «المنبهات والتذكيرات» لرفيق من صفحة النظام',
+                  ? 'مسموحة — الأذان على الوقت تماماً'
+                  : 'غير مسموحة — قد يتأخر الإشعار دقائق. '
+                        'امنح «المنبهات والتذكيرات» لرفيق من صفحة النظام',
             ),
             trailing: _exactSchedulingAllowed == true
                 ? null
@@ -502,9 +499,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
             ExpansionTile(
               leading: Icon(prayerIcon(key)),
               title: Text(key.arabicName),
-              subtitle: Text(
-                _summaryOf(settings.notificationFor(key)),
-              ),
+              subtitle: Text(_summaryOf(settings.notificationFor(key))),
               children: [
                 _prayerNotificationEditor(
                   settings,
@@ -564,13 +559,13 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                 for (final sound in AdhanSound.values)
                   ChoiceChip(
                     label: Text(
-                      key == PrayerKey.sunrise &&
-                              sound == AdhanSound.fullAdhan
+                      key == PrayerKey.sunrise && sound == AdhanSound.fullAdhan
                           ? 'أذان كامل (غير متاح للشروق)'
                           : sound.label,
                     ),
                     selected: setting.sound == sound,
-                    onSelected: key == PrayerKey.sunrise &&
+                    onSelected:
+                        key == PrayerKey.sunrise &&
                             sound == AdhanSound.fullAdhan
                         ? null
                         : (_) => save(setting.copyWith(sound: sound)),
@@ -715,8 +710,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                     icon: const Icon(Icons.mosque_outlined),
                     label: const Text('أذان كامل الآن'),
                     onPressed: () async {
-                      await NotificationService.instance
-                          .showTestNotification(fullAdhan: true);
+                      await NotificationService.instance.showTestNotification(
+                        fullAdhan: true,
+                      );
                     },
                   ),
                 ),
@@ -726,8 +722,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                     icon: const Icon(Icons.notifications_outlined),
                     label: const Text('تنبيه قصير الآن'),
                     onPressed: () async {
-                      await NotificationService.instance
-                          .showTestNotification(fullAdhan: false);
+                      await NotificationService.instance.showTestNotification(
+                        fullAdhan: false,
+                      );
                     },
                   ),
                 ),
@@ -760,8 +757,8 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                   icon: const Icon(Icons.add_to_home_screen_outlined),
                   label: const Text('إضافة الويدجت للشاشة الرئيسية'),
                   onPressed: () async {
-                    final requested =
-                        await PrayerWidgetService.instance.requestPin();
+                    final requested = await PrayerWidgetService.instance
+                        .requestPin();
                     _snack(
                       requested
                           ? 'إن ظهرت نافذة الإضافة أكّدها'
@@ -826,8 +823,10 @@ class _SyncStatusCard extends StatelessWidget {
                 'تعذرت الجدولة. تحقق من أذونات الإشعارات وحاول فتح الشاشة مجدداً.',
             data: (result) {
               if (result.skippedDemoData) {
-                return 'لا أذان مجدول: المواقيت تجريبية لعدم وجود اتصال '
-                    'ولا مواقيت محفوظة لهذا الموقع بعد. اتصل مرة واحدة.';
+                return 'المواقيت المعروضة تجريبية بسبب '
+                    '${prayerFailureReason(result.failure)}، ولا مواقيت '
+                    'محفوظة لهذا الموقع بعد. لم نلغِ أي أذان أو تذكير '
+                    'مجدول سابق، وسيُحدَّث الجدول عند نجاح الجلب.';
               }
               final exactText = result.exactScheduling
                   ? 'بجدولة دقيقة على الوقت'

@@ -29,11 +29,27 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   final ValueNotifier<DateTime> _now = ValueNotifier(DateTime.now());
 
   static const _weekdays = [
-    'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
+    'الاثنين',
+    'الثلاثاء',
+    'الأربعاء',
+    'الخميس',
+    'الجمعة',
+    'السبت',
+    'الأحد',
   ];
   static const _months = [
-    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
   ];
 
   @override
@@ -43,7 +59,8 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
     _selectedDate = DateTime(now.year, now.month, now.day);
     _visibleMonth = DateTime(now.year, now.month);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) _now.value = DateTime.now(); // يعيد بناء العدّاد فقط لا الشاشة
+      if (mounted)
+        _now.value = DateTime.now(); // يعيد بناء العدّاد فقط لا الشاشة
     });
     // تحديث صامت لإحداثيات GPS إن تحرك المستخدم (دون طلب إذن مفاجئ).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -85,7 +102,10 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   Widget build(BuildContext context) {
     final daysAsync = ref.watch(prayerDaysProvider);
     final monthAsync = ref.watch(
-      prayerMonthProvider((year: _visibleMonth.year, month: _visibleMonth.month)),
+      prayerMonthProvider((
+        year: _visibleMonth.year,
+        month: _visibleMonth.month,
+      )),
     );
     // المزامنة تعمل من الهيكل أيضاً؛ مراقبتها هنا تُظهر نتيجتها عند الحاجة.
     ref.watch(prayerSyncProvider);
@@ -100,9 +120,10 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
             onPressed: () {
               ref.invalidate(prayerDaysProvider);
               ref.invalidate(
-                prayerMonthProvider(
-                  (year: _visibleMonth.year, month: _visibleMonth.month),
-                ),
+                prayerMonthProvider((
+                  year: _visibleMonth.year,
+                  month: _visibleMonth.month,
+                )),
               );
             },
           ),
@@ -110,17 +131,14 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'إعدادات المواقيت والأذان',
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const PrayerSettingsScreen(),
-              ),
+              MaterialPageRoute(builder: (_) => const PrayerSettingsScreen()),
             ),
           ),
         ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final maxWidth =
-              constraints.maxWidth > 640 ? 640.0 : double.infinity;
+          final maxWidth = constraints.maxWidth > 640 ? 640.0 : double.infinity;
           return Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxWidth),
@@ -190,8 +208,7 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                     monthData: monthAsync.valueOrNull,
                     onPreviousMonth: () => _moveMonth(-1),
                     onNextMonth: () => _moveMonth(1),
-                    onSelectDay: (date) =>
-                        setState(() => _selectedDate = date),
+                    onSelectDay: (date) => setState(() => _selectedDate = date),
                   ),
                   const SizedBox(height: 16),
                   Card(
@@ -220,8 +237,8 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                           trailing: const Icon(Icons.add),
                           onTap: () async {
                             final messenger = ScaffoldMessenger.of(context);
-                            final requested =
-                                await PrayerWidgetService.instance.requestPin();
+                            final requested = await PrayerWidgetService.instance
+                                .requestPin();
                             messenger.showSnackBar(
                               SnackBar(
                                 content: Text(
@@ -321,14 +338,16 @@ class _NextPrayerHero extends StatelessWidget {
               Flexible(
                 child: Text(
                   switch (data.source) {
-                    PrayerTimesSource.network => '${today.cityLabel} • مواقيت اليوم',
+                    PrayerTimesSource.network =>
+                      '${today.cityLabel} • مواقيت اليوم',
                     PrayerTimesSource.cache =>
-                      '${today.cityLabel} • مواقيت محفوظة (دون اتصال)',
+                      '${today.cityLabel} • مواقيت محفوظة (${prayerFailureReason(data.failure)})',
                     PrayerTimesSource.demo =>
-                      '${today.cityLabel} • بيانات تجريبية (لا يوجد اتصال)',
+                      '${today.cityLabel} • بيانات تجريبية (${prayerFailureReason(data.failure)})',
                   },
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: RafiqColors.creamText),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: RafiqColors.creamText,
+                  ),
                 ),
               ),
             ],
@@ -339,8 +358,9 @@ class _NextPrayerHero extends StatelessWidget {
                 ? dateLabel
                 : '${today.hijriLabel}  •  $dateLabel',
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: RafiqColors.creamText),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: RafiqColors.creamText,
+            ),
           ),
           const SizedBox(height: 12),
           if (next == null)
@@ -364,8 +384,9 @@ class _NextPrayerHero extends StatelessWidget {
             ),
             Text(
               formatClock(next.prayer.time),
-              style: theme.textTheme.titleMedium
-                  ?.copyWith(color: RafiqColors.creamText),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: RafiqColors.creamText,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
@@ -379,28 +400,32 @@ class _NextPrayerHero extends StatelessWidget {
             ),
             Text(
               'الوقت المتبقي',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: RafiqColors.creamText),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: RafiqColors.creamText,
+              ),
             ),
           ],
           if (data.source == PrayerTimesSource.demo) ...[
             const SizedBox(height: 10),
             Text(
-              'هذه بيانات تجريبية لعدم توفر الاتصال ولا توجد مواقيت محفوظة '
-              'لهذا الموقع بعد، وليست مواقيت فعلية ولن يُجدول منها أذان.',
+              'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)} '
+              'ولا توجد مواقيت محفوظة لهذا الموقع بعد، وليست مواقيت فعلية '
+              'ولن يُجدول منها أذان. آخر أذان مجدول لم يُلغَ.',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: RafiqColors.goldPale),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: RafiqColors.goldPale,
+              ),
             ),
           ],
           if (data.source == PrayerTimesSource.cache) ...[
             const SizedBox(height: 10),
             Text(
-              'مواقيت محفوظة من آخر اتصال لنفس الموقع والإعدادات، '
-              'وتعمل دون إنترنت.',
+              'مواقيت محفوظة لنفس الموقع والإعدادات، لأن التحديث تعذر '
+              'بسبب ${prayerFailureReason(data.failure)}.',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: RafiqColors.creamText),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: RafiqColors.creamText,
+              ),
             ),
           ],
         ],
@@ -442,7 +467,10 @@ class _DayNavigation extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (!isToday)
-                TextButton(onPressed: onToday, child: const Text('العودة لليوم')),
+                TextButton(
+                  onPressed: onToday,
+                  child: const Text('العودة لليوم'),
+                ),
             ],
           ),
         ),
@@ -517,8 +545,10 @@ class _DayTimesCard extends StatelessWidget {
             for (final prayer in day.prayers)
               Container(
                 margin: const EdgeInsets.symmetric(vertical: 3),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
                   color: prayer.key == nextKey
@@ -576,8 +606,9 @@ class _DayTimesCard extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 6, bottom: 4),
                 child: Text(
                   'بيانات تجريبية — ليست مواقيت فعلية.',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ),
           ],
@@ -611,8 +642,11 @@ class _MonthCalendar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final firstDay = DateTime(visibleMonth.year, visibleMonth.month, 1);
-    final daysInMonth =
-        DateTime(visibleMonth.year, visibleMonth.month + 1, 0).day;
+    final daysInMonth = DateTime(
+      visibleMonth.year,
+      visibleMonth.month + 1,
+      0,
+    ).day;
     // السبت أول الأسبوع: weekday السبت=6 في Dart (الاثنين=1).
     final leadingBlanks = (firstDay.weekday + 1) % 7;
     final now = DateTime.now();
@@ -668,12 +702,17 @@ class _MonthCalendar extends StatelessWidget {
               itemBuilder: (context, index) {
                 if (index < leadingBlanks) return const SizedBox.shrink();
                 final dayNumber = index - leadingBlanks + 1;
-                final date =
-                    DateTime(visibleMonth.year, visibleMonth.month, dayNumber);
-                final isSelected = date.year == selectedDate.year &&
+                final date = DateTime(
+                  visibleMonth.year,
+                  visibleMonth.month,
+                  dayNumber,
+                );
+                final isSelected =
+                    date.year == selectedDate.year &&
                     date.month == selectedDate.month &&
                     date.day == selectedDate.day;
-                final isToday = date.year == now.year &&
+                final isToday =
+                    date.year == now.year &&
                     date.month == now.month &&
                     date.day == now.day;
                 final hijriDay = monthData?.dayOf(date)?.hijriDay;
@@ -697,8 +736,9 @@ class _MonthCalendar extends StatelessWidget {
                           '$dayNumber',
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: isSelected ? Colors.white : null,
-                            fontWeight:
-                                isToday ? FontWeight.w800 : FontWeight.w500,
+                            fontWeight: isToday
+                                ? FontWeight.w800
+                                : FontWeight.w500,
                           ),
                         ),
                         if (hijriDay != null)
@@ -708,8 +748,9 @@ class _MonthCalendar extends StatelessWidget {
                               fontSize: 10,
                               color: isSelected
                                   ? RafiqColors.goldPale
-                                  : theme.colorScheme.onSurface
-                                      .withValues(alpha: 0.6),
+                                  : theme.colorScheme.onSurface.withValues(
+                                      alpha: 0.6,
+                                    ),
                             ),
                           ),
                       ],
@@ -736,9 +777,9 @@ class _WeekdayLabel extends StatelessWidget {
       child: Text(
         label,
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
       ),
     );
   }

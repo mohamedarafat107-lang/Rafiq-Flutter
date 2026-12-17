@@ -129,8 +129,8 @@ class PrayerSettingsNotifier extends AsyncNotifier<PrayerSettings> {
 
 final prayerSettingsProvider =
     AsyncNotifierProvider<PrayerSettingsNotifier, PrayerSettings>(
-  PrayerSettingsNotifier.new,
-);
+      PrayerSettingsNotifier.new,
+    );
 
 /// مواقيت اليوم + 14 يوماً قادماً بإعدادات المستخدم الحالية.
 final prayerDaysProvider = FutureProvider<PrayerDaysData>((ref) async {
@@ -140,14 +140,15 @@ final prayerDaysProvider = FutureProvider<PrayerDaysData>((ref) async {
 
 /// مواقيت شهر محدد لتقويم الشهر والتنقل بين الأيام.
 final prayerMonthProvider =
-    FutureProvider.family<PrayerDaysData, ({int year, int month})>(
-  (ref, month) async {
-    final settings = await ref.watch(prayerSettingsProvider.future);
-    return ref
-        .watch(prayerTimesServiceProvider)
-        .fetchMonth(settings, month.year, month.month);
-  },
-);
+    FutureProvider.family<PrayerDaysData, ({int year, int month})>((
+      ref,
+      month,
+    ) async {
+      final settings = await ref.watch(prayerSettingsProvider.future);
+      return ref
+          .watch(prayerTimesServiceProvider)
+          .fetchMonth(settings, month.year, month.month);
+    });
 
 /// نتيجة آخر مزامنة إشعارات/ويدجت لعرضها بصدق في الإعدادات.
 class PrayerSyncResult {
@@ -155,6 +156,7 @@ class PrayerSyncResult {
     required this.scheduledCount,
     required this.exactScheduling,
     required this.skippedDemoData,
+    this.failure,
   });
 
   final int scheduledCount;
@@ -162,8 +164,12 @@ class PrayerSyncResult {
   /// false يعني أن النظام لم يمنح الجدولة الدقيقة فالإشعارات تقريبية.
   final bool exactScheduling;
 
-  /// true عند بيانات تجريبية: لا أذان يُجدول من مواقيت غير فعلية.
+  /// true عند بيانات تجريبية: لا أذان يُجدول من مواقيت غير فعلية،
+  /// ولا يُلغى أي جدول صالح سابق ولا تُمس الويدجت (E5).
   final bool skippedDemoData;
+
+  /// سبب فشل التحديث عند التجريبي/المحفوظ، لرسالة صادقة في الإعدادات.
+  final PrayerFetchFailure? failure;
 }
 
 /// مزامنة الإشعارات والويدجت: تعمل عند فتح التطبيق (تُراقب من الهيكل)
@@ -174,24 +180,41 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
   final azkar = ref.watch(azkarRemindersProvider);
   final now = DateTime.now();
 
-  if (daysData.source == PrayerTimesSource.demo) {
-    // لا أذان من بيانات تجريبية، والويدجت يطلب فتح التطبيق للتحديث.
-    await NotificationService.instance.cancelAll();
-    await PrayerWidgetService.instance.update({
-      'city_label': settings.effectiveLocation.label,
-      'hijri_label': '',
-      'next_prayer_name': 'افتح رفيق لتحديث المواقيت',
-      'next_prayer_time': '',
-      'next_prayer_epoch': '0',
-      'remaining_text': 'لا توجد مواقيت محفوظة لهذا الموقع بعد',
-      'today_prayers': '',
-      'upcoming_entries': '',
-      'updated_label': 'يحتاج اتصالاً أول مرة لتحديد المواقيت',
-    });
-    return const PrayerSyncResult(
+  final action = prayerSyncAction(
+    source: daysData.source,
+    notificationsEnabled: settings.notificationsEnabled,
+    azkarMorningEnabled: azkar.morningEnabled,
+    azkarEveningEnabled: azkar.eveningEnabled,
+  );
+
+  if (action == PrayerSyncAction.keepExisting) {
+    // E5، القاعدة التي ضربتنا فعلياً في 17 ديسمبر 2026: فشل جلب أو
+    // بيانات تجريبية لا يلمس الإشعارات ولا الويدجت أبداً. آخر جدول
+    // صالح مجدول (أذاناً وأذكاراً) يبقى شغالاً، والويدجت تبقى على آخر
+    // مواقيت صالحة عندها، والواجهة وحدها تقول إن التحديث فشل ولماذا.
+    return PrayerSyncResult(
       scheduledCount: 0,
       exactScheduling: false,
       skippedDemoData: true,
+      failure: daysData.failure,
+    );
+  }
+
+  if (action == PrayerSyncAction.cancelAllExplicitly) {
+    // تعطيل المستخدم الصريح لكل شيء هو الطريق الوحيد للإلغاء الكلي.
+    // الويدجت ليست إشعاراً: تُحدَّث بالمواقيت الفعلية إن وُجدت، ولا
+    // تُمس إطلاقاً عند بيانات تجريبية.
+    await NotificationService.instance.cancelAll();
+    if (daysData.source != PrayerTimesSource.demo) {
+      await PrayerWidgetService.instance.update(
+        buildWidgetData(days: daysData.days, now: now),
+      );
+    }
+    return PrayerSyncResult(
+      scheduledCount: 0,
+      exactScheduling: false,
+      skippedDemoData: daysData.source == PrayerTimesSource.demo,
+      failure: daysData.failure,
     );
   }
 
@@ -219,5 +242,6 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
     scheduledCount: result.scheduled,
     exactScheduling: result.exact,
     skippedDemoData: false,
+    failure: daysData.failure,
   );
 });

@@ -396,3 +396,78 @@ Map<String, String> buildWidgetData({
         'آخر تحديث ${formatClock(now)} – ${now.day}/${now.month}/${now.year}',
   };
 }
+
+/// قرار مزامنة الإشعارات (E5). قاعدة صارمة: فشل الجلب أو البيانات
+/// التجريبية لا يلمس الإشعارات ولا الويدجت أبداً — آخر جدول صالح
+/// مجدول يبقى شغالاً كما هو، فتجربة مدينة جديدة أثناء عطل سيرفر
+/// لا تمسح أذاناً مثبتاً. الإلغاء الكلي لتعطيل المستخدم الصريح
+/// لكل شيء فقط (إشعارات الصلاة وتذكيرا الأذكار معاً).
+enum PrayerSyncAction {
+  /// بيانات فعلية: مزامنة خطة كاملة وتحديث الويدجت.
+  syncPlan,
+
+  /// بيانات تجريبية: لا مساس بإشعارات ولا ويدجت إطلاقاً.
+  keepExisting,
+
+  /// المستخدم عطّل كل شيء صراحة: إلغاء الإشعارات وحدها.
+  cancelAllExplicitly,
+}
+
+PrayerSyncAction prayerSyncAction({
+  required PrayerTimesSource source,
+  required bool notificationsEnabled,
+  required bool azkarMorningEnabled,
+  required bool azkarEveningEnabled,
+}) {
+  if (!notificationsEnabled && !azkarMorningEnabled && !azkarEveningEnabled) {
+    return PrayerSyncAction.cancelAllExplicitly;
+  }
+  if (source == PrayerTimesSource.demo) return PrayerSyncAction.keepExisting;
+  return PrayerSyncAction.syncPlan;
+}
+
+/// سبب فشل التحديث بنص عربي صادق للواجهة — لا «لا يوجد اتصال» لكل شيء.
+String prayerFailureReason(PrayerFetchFailure? failure) => switch (failure) {
+  PrayerFetchFailure.serverError => 'خطأ في سيرفر المواقيت',
+  PrayerFetchFailure.noConnection => 'لا يوجد اتصال بالإنترنت',
+  null => 'تعذر تحديث المواقيت',
+};
+
+/// هل يستحق فشل طلب الشهر محاولة البديل اليومي؟ فقط إن ردّ السيرفر
+/// بخطأ من جهته (5xx) أو ببيانات غير صالحة — أي أن الاتصال موجود
+/// فعلاً. لا بديل عند انقطاع النت (31 طلباً فاشلاً بلا معنى) ولا عند
+/// 429 (حد معدل: المزيد من الطلبات يزيد الحظر).
+bool prayerFallbackAllowed({
+  required int? statusCode,
+  required bool invalidResponse,
+}) {
+  if (invalidResponse) return true;
+  if (statusCode == null) return false;
+  return statusCode >= 500 && statusCode < 600;
+}
+
+/// تاريخ يوم بصيغة Aladhan لنقطة اليوم الواحد: DD-MM-YYYY.
+String aladhanTimingsDate(DateTime date) =>
+    '${date.day.toString().padLeft(2, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.year.toString().padLeft(4, '0')}';
+
+/// كل تواريخ شهر، مرتبة — لبديل الجلب اليومي وللتحقق من اكتماله.
+List<DateTime> datesOfMonth(int year, int month) {
+  final count = DateTime(year, month + 1, 0).day;
+  return [for (var day = 1; day <= count; day++) DateTime(year, month, day)];
+}
+
+/// هل غطت الأيام المجلوبة الشهر كله بلا نقص ولا تكرار؟ شهر بديل ناقص
+/// لا يُقبل ولا يُخزن: مزامنة خطة ناقصة قد تلغي أذان يوم مفقود كان
+/// مجدولاً صالحاً، فالرفض والرجوع للمحفوظ/التجريبي أسلم.
+bool isCompleteMonth(List<DayPrayers> days, int year, int month) {
+  final expected = datesOfMonth(year, month);
+  if (days.length != expected.length) return false;
+  final seen = <int>{};
+  for (final day in days) {
+    if (day.date.year != year || day.date.month != month) return false;
+    if (!seen.add(day.date.day)) return false;
+  }
+  return seen.length == expected.length;
+}
