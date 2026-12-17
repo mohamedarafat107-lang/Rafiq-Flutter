@@ -9,10 +9,8 @@ import 'package:rafiq/shared/models/prayer_time.dart';
 void main() {
   DayPrayers sampleDay(int day, {int fajrMinute = 9}) {
     final date = DateTime(2026, 12, day);
-    PrayerTime at(PrayerKey key, int hour, int minute) => PrayerTime(
-          key: key,
-          time: DateTime(2026, 12, day, hour, minute),
-        );
+    PrayerTime at(PrayerKey key, int hour, int minute) =>
+        PrayerTime(key: key, time: DateTime(2026, 12, day, hour, minute));
     return DayPrayers(
       date: date,
       cityLabel: 'القاهرة',
@@ -28,8 +26,9 @@ void main() {
     );
   }
 
-  List<DayPrayers> sampleDays(int count) =>
-      [for (var i = 0; i < count; i++) sampleDay(16 + i)];
+  List<DayPrayers> sampleDays(int count) => [
+    for (var i = 0; i < count; i++) sampleDay(16 + i),
+  ];
 
   group('تحويل مواقيت Aladhan', () {
     final date = DateTime(2026, 12, 16);
@@ -58,9 +57,9 @@ void main() {
       expect(query['longitude'], '31.235700');
     });
     test('حنفي 1 وفروق في مواضعها الصحيحة من tune', () {
-      final settings = const PrayerSettings(school: 1)
-          .withTune(PrayerKey.fajr, 2)
-          .withTune(PrayerKey.maghrib, -1);
+      final settings = const PrayerSettings(
+        school: 1,
+      ).withTune(PrayerKey.fajr, 2).withTune(PrayerKey.maghrib, -1);
       final query = aladhanCalendarQuery(settings);
       expect(query['school'], '1');
       // Imsak,Fajr,Sunrise,Dhuhr,Asr,Maghrib,Sunset,Isha,Midnight
@@ -82,20 +81,23 @@ void main() {
       expect(hanafi.timesFingerprint, isNot(cairo.timesFingerprint));
     });
     test('إعدادات JSON ذهاباً وعودة', () {
-      final settings = const PrayerSettings(
-        locationMode: LocationMode.gps,
-        gpsLatitude: 30.1,
-        gpsLongitude: 31.2,
-        methodId: 3,
-        school: 1,
-      ).withTune(PrayerKey.dhuhr, 3).withNotification(
-            PrayerKey.fajr,
-            const PrayerNotificationSetting(
-              enabled: true,
-              sound: AdhanSound.shortAlert,
-              preAlertMinutes: 30,
-            ),
-          );
+      final settings =
+          const PrayerSettings(
+                locationMode: LocationMode.gps,
+                gpsLatitude: 30.1,
+                gpsLongitude: 31.2,
+                methodId: 3,
+                school: 1,
+              )
+              .withTune(PrayerKey.dhuhr, 3)
+              .withNotification(
+                PrayerKey.fajr,
+                const PrayerNotificationSetting(
+                  enabled: true,
+                  sound: AdhanSound.shortAlert,
+                  preAlertMinutes: 30,
+                ),
+              );
       final restored = PrayerSettings.fromJson(settings.toJson());
       expect(restored.locationMode, LocationMode.gps);
       expect(restored.methodId, 3);
@@ -113,12 +115,13 @@ void main() {
   group('الصلاة القادمة عبر منتصف الليل', () {
     final days = [sampleDay(16), sampleDay(17, fajrMinute: 10)];
     test('قبل الفجر وقبل الظهر (الشروق لا يُحسب صلاة قادمة)', () {
-      final beforeFajr =
-          nextObligatoryPrayer(days, DateTime(2026, 12, 16, 4));
+      final beforeFajr = nextObligatoryPrayer(days, DateTime(2026, 12, 16, 4));
       expect(beforeFajr?.prayer.key, PrayerKey.fajr);
       expect(beforeFajr?.isTomorrow, isFalse);
-      final afterFajr =
-          nextObligatoryPrayer(days, DateTime(2026, 12, 16, 5, 30));
+      final afterFajr = nextObligatoryPrayer(
+        days,
+        DateTime(2026, 12, 16, 5, 30),
+      );
       expect(afterFajr?.prayer.key, PrayerKey.dhuhr);
     });
     test('بعد العشاء فجر الغد من اليوم التالي', () {
@@ -128,8 +131,10 @@ void main() {
       expect(next?.isTomorrow, isTrue);
     });
     test('عند وقت الصلاة تماماً تنتقل للتالية، وانتهاء القائمة null', () {
-      final atDhuhr =
-          nextObligatoryPrayer(days, DateTime(2026, 12, 16, 11, 49));
+      final atDhuhr = nextObligatoryPrayer(
+        days,
+        DateTime(2026, 12, 16, 11, 49),
+      );
       expect(atDhuhr?.prayer.key, PrayerKey.asr);
       expect(nextObligatoryPrayer(days, DateTime(2026, 12, 17, 23)), isNull);
     });
@@ -151,7 +156,10 @@ void main() {
         formatRemainingShort(const Duration(hours: 2, minutes: 15)),
         'متبقي 2:15',
       );
-      expect(formatRemainingShort(const Duration(minutes: 45)), 'متبقي 45 دقيقة');
+      expect(
+        formatRemainingShort(const Duration(minutes: 45)),
+        'متبقي 45 دقيقة',
+      );
       expect(formatRemainingShort(const Duration(seconds: 30)), 'الآن');
     });
   });
@@ -172,8 +180,19 @@ void main() {
       expect(plan.first.kind, PlannedNotificationKind.prayerTime);
       expect(plan.first.prayerKey, PrayerKey.fajr);
       expect(plan.first.sound, AdhanSound.fullAdhan);
-      expect(plan.first.id, 100);
-      expect(plan.last.id, 204);
+      // E2: معرفات حتمية ثابتة لا تسلسلية من 100.
+      expect(
+        plan.first.id,
+        deterministicNotificationId(
+          anchorDate: DateTime(2026, 12, 16),
+          kind: PlannedNotificationKind.prayerTime,
+          prayerKey: PrayerKey.fajr,
+        ),
+      );
+      expect(
+        plan.every((item) => isDeterministicNotificationId(item.id)),
+        isTrue,
+      );
       expect(plan.map((item) => item.id).toSet().length, plan.length);
       expect(
         plan.where((item) => item.prayerKey == PrayerKey.sunrise),
@@ -213,15 +232,18 @@ void main() {
         azkar: const AzkarReminderPlan(),
         now: now,
       );
-      final fajr = plan.where((item) => item.prayerKey == PrayerKey.fajr).toList();
+      final fajr = plan
+          .where((item) => item.prayerKey == PrayerKey.fajr)
+          .toList();
       expect(fajr[0].kind, PlannedNotificationKind.preAlert);
       expect(fajr[0].when, DateTime(2026, 12, 16, 4, 39));
       expect(fajr[1].when, DateTime(2026, 12, 16, 5, 9));
       expect(fajr[1].sound, AdhanSound.shortAlert);
       expect(fajr[2].kind, PlannedNotificationKind.iqama);
       expect(fajr[2].when, DateTime(2026, 12, 16, 5, 29));
-      final sunrise =
-          plan.where((item) => item.prayerKey == PrayerKey.sunrise).toList();
+      final sunrise = plan
+          .where((item) => item.prayerKey == PrayerKey.sunrise)
+          .toList();
       expect(sunrise.first.sound, AdhanSound.shortAlert);
       expect(
         sunrise.where((item) => item.kind == PlannedNotificationKind.iqama),
@@ -238,9 +260,7 @@ void main() {
       );
       expect(plan.length, 15);
       expect(
-        plan.every(
-          (item) => item.kind == PlannedNotificationKind.azkarMorning,
-        ),
+        plan.every((item) => item.kind == PlannedNotificationKind.azkarMorning),
         isTrue,
       );
       final later = buildNotificationPlan(
