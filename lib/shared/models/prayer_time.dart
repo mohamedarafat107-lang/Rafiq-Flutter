@@ -25,6 +25,16 @@ enum PrayerTimesSource {
   demo,
 }
 
+/// سبب فشل تحديث المواقيت — يُميَّز في الواجهة بصدق (E5): خطأ سيرفر
+/// المواقيت ليس انقطاع نت عند المستخدم، والعكس.
+enum PrayerFetchFailure {
+  /// السيرفر ردّ لكن بخطأ (مثل 500 من Aladhan) أو بيانات غير صالحة.
+  serverError,
+
+  /// لم يصل الطلب أصلاً: لا اتصال، أو مهلة منتهية، أو خطأ شبكة.
+  noConnection,
+}
+
 class DayPrayers {
   const DayPrayers({
     required this.date,
@@ -64,19 +74,19 @@ class DayPrayers {
   }
 
   Map<String, dynamic> toJson() => {
-        'date': _dateKey(date),
-        'cityLabel': cityLabel,
-        'hijriLabel': hijriLabel,
-        'hijriDay': hijriDay,
-        'prayers': [
-          for (final prayer in prayers)
-            {
-              'key': prayer.key.name,
-              'hour': prayer.time.hour,
-              'minute': prayer.time.minute,
-            },
-        ],
-      };
+    'date': _dateKey(date),
+    'cityLabel': cityLabel,
+    'hijriLabel': hijriLabel,
+    'hijriDay': hijriDay,
+    'prayers': [
+      for (final prayer in prayers)
+        {
+          'key': prayer.key.name,
+          'hour': prayer.time.hour,
+          'minute': prayer.time.minute,
+        },
+    ],
+  };
 
   factory DayPrayers.fromJson(
     Map<String, dynamic> json, {
@@ -129,6 +139,7 @@ class PrayerDaysData {
     required this.days,
     required this.source,
     this.fetchedAt,
+    this.failure,
   });
 
   /// أيام مرتبة تصاعدياً بالتاريخ، أولها اليوم عادة.
@@ -137,6 +148,9 @@ class PrayerDaysData {
 
   /// وقت جلب البيانات من الشبكة (أو وقت تخزينها إن كانت من التخزين).
   final DateTime? fetchedAt;
+
+  /// سبب فشل آخر تحديث إن كانت البيانات محفوظة أو تجريبية، وإلا null.
+  final PrayerFetchFailure? failure;
 
   DayPrayers? dayOf(DateTime date) {
     for (final day in days) {
