@@ -1,9 +1,11 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/prayer/prayer_logic.dart';
 import '../../features/prayer/prayer_models.dart';
+import 'notification_sync.dart';
 
 /// خدمة إشعارات الأذان والتنبيهات (المرحلة السادسة) فوق
 /// flutter_local_notifications + timezone.
@@ -39,9 +41,10 @@ class NotificationService {
   /// اسم ملف الأذان في android/app/src/main/res/raw (بدون امتداد).
   static const String adhanRawResource = 'adhan_haram';
 
-  AndroidFlutterLocalNotificationsPlugin? get _android =>
-      _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+  AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin
+      >();
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -244,49 +247,34 @@ class NotificationService {
     }
   }
 
-  /// إلغاء الخطة السابقة كلها وجدولة خطة جديدة.
-  /// يرجع عدد ما جُدول فعلاً، وهل كانت الجدولة دقيقة أم تقريبية.
+  /// محرك E2: قفل وجيل وحالة دائمة وتحقق من المعلقة قبل إلغاء الزائد.
+  /// الحالة في مفتاح إضافي جديد فقط؛ مفاتيح بيانات المستخدم لا تُمسّ.
+  late final NotificationSyncEngine _engine = NotificationSyncEngine(
+    backend: _PluginBackend(this),
+    store: _PreferencesSyncStore(),
+  );
+
+  /// مزامنة خطة جديدة بأمان (E2): جدولة الجديد، تحقق فعلي من
+  /// المعلقة، ثم إلغاء الزائد فقط — لا إلغاء كلٍّ قبل الجدولة أبداً.
+  /// [scheduled] عدد المستهدفات المثبتة في النظام بعد التحقق.
   Future<({int scheduled, bool exact})> schedulePlan(
     List<PlannedNotification> plan, {
     required bool bypassDoNotDisturb,
   }) async {
     await initialize();
-    await _plugin.cancelAllPendingNotifications();
-    final exact = await canScheduleExact();
-    final mode = exact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
-    var scheduled = 0;
-    for (final item in plan) {
-      try {
-        await _plugin.zonedSchedule(
-          id: item.id,
-          title: item.title,
-          body: item.body,
-          // لحظة مطلقة بتوقيت الجهاز: TZDateTime من DateTime المحلي
-          // يحفظ اللحظة نفسها مهما كان اسم المنطقة، فلا نحتاج حزمة
-          // إضافية لمعرفة اسم منطقة الجهاز.
-          scheduledDate: tz.TZDateTime.from(item.when, tz.UTC),
-          notificationDetails: NotificationDetails(
-            android: _detailsFor(
-              item,
-              bypassDoNotDisturb: bypassDoNotDisturb,
-            ),
-          ),
-          androidScheduleMode: mode,
-          payload: item.kind.name,
-        );
-        scheduled++;
-      } catch (_) {
-        // إشعار واحد فاشل (وقت ماضٍ عند التسليم مثلاً) لا يوقف الباقي.
-      }
-    }
-    return (scheduled: scheduled, exact: exact);
+    final outcome = await _engine.sync(
+      plan,
+      bypassDoNotDisturb: bypassDoNotDisturb,
+    );
+    return (scheduled: outcome.scheduled, exact: outcome.exact);
   }
 
+  /// إلغاء مجدولنا كله عبر المحرك نفسه (خطة فارغة) حتى لا يسبق
+  /// إلغاءٌ مزامنةً جارية أو يتداخل معها. سلوك البيانات التجريبية
+  /// الحالي كما هو؛ فصل تذكيرات الأذكار عنه مهمة E5 وحدها.
   Future<void> cancelAll() async {
     await initialize();
-    await _plugin.cancelAllPendingNotifications();
+    await _engine.sync(const [], bypassDoNotDisturb: false);
   }
 
   Future<int> pendingCount() async {
@@ -317,5 +305,69 @@ class NotificationService {
       ),
       payload: 'test',
     );
+  }
+}
+
+/// تنفيذ [NotificationBackend] فوق الحزمة الفعلية. فشل إشعار واحد
+/// يرجع false ولا يوقف الخطة؛ التحقق في المحرك يقرر النقص الحقيقي.
+class _PluginBackend implements NotificationBackend {
+  _PluginBackend(this._service);
+  final NotificationService _service;
+
+  @override
+  Future<bool> canScheduleExact() => _service.canScheduleExact();
+
+  @override
+  Future<bool> schedule(
+    PlannedNotification item, {
+    required bool exact,
+    required bool bypassDoNotDisturb,
+  }) async {
+    try {
+      await _service._plugin.zonedSchedule(
+        id: item.id,
+        title: item.title,
+        body: item.body,
+        // لحظة مطلقة بتوقيت الجهاز: TZDateTime من DateTime المحلي
+        // يحفظ اللحظة نفسها مهما كان اسم المنطقة، فلا نحتاج حزمة
+        // إضافية لمعرفة اسم منطقة الجهاز.
+        scheduledDate: tz.TZDateTime.from(item.when, tz.UTC),
+        notificationDetails: NotificationDetails(
+          android: _service._detailsFor(
+            item,
+            bypassDoNotDisturb: bypassDoNotDisturb,
+          ),
+        ),
+        androidScheduleMode: exact
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: item.kind.name,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> cancel(int id) => _service._plugin.cancel(id: id);
+
+  @override
+  Future<Set<int>> pendingIds() async {
+    final pending = await _service._plugin.pendingNotificationRequests();
+    return {for (final request in pending) request.id};
+  }
+}
+
+class _PreferencesSyncStore implements NotificationSyncStore {
+  static const String _key = 'notification_sync_state_v1';
+
+  @override
+  Future<String?> read() async =>
+      (await SharedPreferences.getInstance()).getString(_key);
+
+  @override
+  Future<void> write(String value) async {
+    await (await SharedPreferences.getInstance()).setString(_key, value);
   }
 }
