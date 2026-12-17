@@ -46,6 +46,14 @@ void main() {
     );
   }
 
+  // http.Response بلا charset يرمّز latin1 فيرمي على العربية (رجب)
+  // داخل العميل الوهمي، فتُبتلع كخطأ سيرفر ويبدو البديل فاشلاً.
+  http.Response jsonResponse(Object body) => http.Response(
+    jsonEncode(body),
+    200,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+
   PrayerTimesService service(http.Client client) =>
       PrayerTimesService(client: client, fallbackBatchInterval: Duration.zero);
 
@@ -174,7 +182,7 @@ void main() {
         final date = dateFromTimingsPath(request.url.path);
         expect(request.url.queryParameters['method'], '5');
         expect(request.url.queryParameters['latitude'], '31.034100');
-        return http.Response(jsonEncode({'data': dayJson(date)}), 200);
+        return jsonResponse({'data': dayJson(date)});
       });
 
       final result = await service(client).fetchMonth(settings, 2026, 2);
@@ -228,7 +236,7 @@ void main() {
         }
         final date = dateFromTimingsPath(request.url.path);
         if (date.day == 3) return http.Response('{}', 500);
-        return http.Response(jsonEncode({'data': dayJson(date)}), 200);
+        return jsonResponse({'data': dayJson(date)});
       });
       final result = await service(client).fetchMonth(settings, 2026, 12);
       expect(result.source, PrayerTimesSource.demo);
@@ -244,7 +252,7 @@ void main() {
           return http.Response('not json', 200);
         }
         final date = dateFromTimingsPath(request.url.path);
-        return http.Response(jsonEncode({'data': dayJson(date)}), 200);
+        return jsonResponse({'data': dayJson(date)});
       });
       final recovered = await service(invalid).fetchMonth(settings, 2026, 2);
       expect(recovered.source, PrayerTimesSource.network);
@@ -254,12 +262,9 @@ void main() {
       var okRequests = 0;
       final ok = MockClient((request) async {
         okRequests++;
-        return http.Response(
-          jsonEncode({
-            'data': [dayJson(DateTime(2026, 12, 17))],
-          }),
-          200,
-        );
+        return jsonResponse({
+          'data': [dayJson(DateTime(2026, 12, 17))],
+        });
       });
       final direct = await service(ok).fetchMonth(settings, 2026, 12);
       expect(direct.source, PrayerTimesSource.network);
