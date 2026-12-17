@@ -250,7 +250,7 @@ void main() {
       expect(recovered.source, PrayerTimesSource.network);
       expect(invalidRequests, 1 + 28);
 
-      await SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
       var okRequests = 0;
       final ok = MockClient((request) async {
         okRequests++;
