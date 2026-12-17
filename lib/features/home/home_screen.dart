@@ -37,8 +37,7 @@ class HomeScreen extends ConsumerWidget {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final maxWidth =
-              constraints.maxWidth > 640 ? 640.0 : double.infinity;
+          final maxWidth = constraints.maxWidth > 640 ? 640.0 : double.infinity;
           return Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: maxWidth),
@@ -48,7 +47,8 @@ class HomeScreen extends ConsumerWidget {
                   _FadeSlide(
                     index: 0,
                     child: _WelcomeHeader(
-                      hijriLabel: prayersAsync.valueOrNull?.todayOrFirst.hijriLabel,
+                      hijriLabel:
+                          prayersAsync.valueOrNull?.todayOrFirst.hijriLabel,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -109,11 +109,27 @@ class _WelcomeHeader extends StatelessWidget {
   final String? hijriLabel;
 
   static const _weekdays = [
-    'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
+    'الاثنين',
+    'الثلاثاء',
+    'الأربعاء',
+    'الخميس',
+    'الجمعة',
+    'السبت',
+    'الأحد',
   ];
   static const _months = [
-    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
   ];
 
   @override
@@ -185,7 +201,6 @@ class _PrayerCardState extends State<_PrayerCard> {
     super.dispose();
   }
 
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -210,8 +225,11 @@ class _PrayerCardState extends State<_PrayerCard> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.location_on_outlined,
-                  size: 16, color: RafiqColors.goldPale),
+              const Icon(
+                Icons.location_on_outlined,
+                size: 16,
+                color: RafiqColors.goldPale,
+              ),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
@@ -219,12 +237,13 @@ class _PrayerCardState extends State<_PrayerCard> {
                     PrayerTimesSource.network =>
                       '${day.cityLabel} • مواقيت اليوم',
                     PrayerTimesSource.cache =>
-                      '${day.cityLabel} • مواقيت محفوظة (دون اتصال)',
+                      '${day.cityLabel} • مواقيت محفوظة (${prayerFailureReason(data.failure)})',
                     PrayerTimesSource.demo =>
-                      '${day.cityLabel} • بيانات تجريبية (لا يوجد اتصال)',
+                      '${day.cityLabel} • بيانات تجريبية (${prayerFailureReason(data.failure)})',
                   },
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: RafiqColors.creamText),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: RafiqColors.creamText,
+                  ),
                 ),
               ),
             ],
@@ -234,8 +253,8 @@ class _PrayerCardState extends State<_PrayerCard> {
             next == null
                 ? 'افتح رفيق متصلاً لتحديث المواقيت'
                 : next.isTomorrow
-                    ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
-                    : 'الصلاة القادمة: ${next.prayer.name}',
+                ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
+                : 'الصلاة القادمة: ${next.prayer.name}',
             style: RafiqTypography.amiri(
               fontSize: 26,
               color: RafiqColors.goldPale,
@@ -243,8 +262,9 @@ class _PrayerCardState extends State<_PrayerCard> {
           ),
           Text(
             next == null ? '' : formatClock(next.prayer.time),
-            style: theme.textTheme.titleMedium
-                ?.copyWith(color: RafiqColors.creamText),
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: RafiqColors.creamText,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -258,8 +278,9 @@ class _PrayerCardState extends State<_PrayerCard> {
           ),
           Text(
             'الوقت المتبقي',
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: RafiqColors.creamText),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: RafiqColors.creamText,
+            ),
           ),
           const SizedBox(height: 16),
           const Divider(color: RafiqColors.gold, height: 1),
@@ -267,7 +288,8 @@ class _PrayerCardState extends State<_PrayerCard> {
           for (final prayer in day.prayers)
             _PrayerRow(
               prayer: prayer,
-              isNext: next != null &&
+              isNext:
+                  next != null &&
                   !next.isTomorrow &&
                   prayer.key == next.prayer.key,
               clock: formatClock(prayer.time),
@@ -275,10 +297,12 @@ class _PrayerCardState extends State<_PrayerCard> {
           if (day.isDemo) ...[
             const SizedBox(height: 8),
             Text(
-              'هذه بيانات تجريبية لعدم توفر الاتصال، وليست مواقيت فعلية.',
+              'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)}، '
+              'وليست مواقيت فعلية. آخر أذان مجدول لم يُلغَ.',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: RafiqColors.goldPale),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: RafiqColors.goldPale,
+              ),
             ),
           ],
         ],
@@ -310,8 +334,7 @@ class _PrayerRow extends StatelessWidget {
         color: isNext
             ? RafiqColors.gold.withValues(alpha: 0.22)
             : Colors.transparent,
-        border:
-            isNext ? Border.all(color: RafiqColors.gold, width: 1) : null,
+        border: isNext ? Border.all(color: RafiqColors.gold, width: 1) : null,
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -359,8 +382,11 @@ class _DhikrCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.favorite_outline,
-                    size: 18, color: theme.colorScheme.secondary),
+                Icon(
+                  Icons.favorite_outline,
+                  size: 18,
+                  color: theme.colorScheme.secondary,
+                ),
                 const SizedBox(width: 6),
                 Text('ذكر اليوم', style: theme.textTheme.titleSmall),
               ],
@@ -418,9 +444,9 @@ class _QuickAccess extends ConsumerWidget {
       (
         icon: Icons.radio_button_checked,
         label: 'السبحة',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const TasbeehScreen()),
-        ),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const TasbeehScreen())),
       ),
     ];
 
@@ -487,8 +513,9 @@ class _QuickCard extends StatelessWidget {
               child: Text(
                 label,
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
