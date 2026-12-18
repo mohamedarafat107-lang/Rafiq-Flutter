@@ -187,6 +187,13 @@ class PrayerSyncResult {
   final int missingCount;
 }
 
+/// E8: آخر إذن إشعارات قُرئ عند استئناف، لعرض صادق في البطاقة دون
+/// إعادة جدولة لا لزوم لها (المنبهات قائمة والحجب عند العرض).
+/// null = لم يحدث استئناف بعد، فتُستخدم حالة نتيجة المزامنة.
+final notificationPermissionDisplayProvider = StateProvider<bool?>(
+  (ref) => null,
+);
+
 /// مزامنة الإشعارات والويدجت: تعمل عند فتح التطبيق (تُراقب من الهيكل)
 /// وتُعاد تلقائياً عند تغيير إعدادات الصلاة أو الأذكار أو المواقيت.
 final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
@@ -252,9 +259,22 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
     ),
     now: now,
   );
+  // E8: تجاوز DND الفعلي = اختيار المستخدم وسياسة ممنوحة معاً.
+  // بلا سياسة نجدول بالقناة العادية فلا ادعاء تجاوز، والقناة تُبنى
+  // بعد ثبوت المنح مرة واحدة لكل انتقال، لا قبله كما كان.
+  var effectiveBypass = false;
+  if (settings.bypassDoNotDisturb) {
+    final service = NotificationService.instance;
+    effectiveBypass = await service.hasNotificationPolicyAccess();
+    if (effectiveBypass) {
+      await service.ensureDndChannelReady();
+    } else {
+      await service.markDndChannelNotReady();
+    }
+  }
   final result = await NotificationService.instance.schedulePlan(
     plan,
-    bypassDoNotDisturb: settings.bypassDoNotDisturb,
+    bypassDoNotDisturb: effectiveBypass,
   );
   await PrayerWidgetService.instance.update(
     buildWidgetData(days: daysData.days, now: now),

@@ -22,7 +22,8 @@ class PrayerSettingsScreen extends ConsumerStatefulWidget {
       _PrayerSettingsScreenState();
 }
 
-class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
+class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen>
+    with WidgetsBindingObserver {
   bool? _notificationsEnabledInSystem;
   bool? _exactSchedulingAllowed;
   bool _locating = false;
@@ -33,7 +34,21 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshPermissionStates();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// E8: بلاطات الأذونات لا تتجمد بعد منح أو سحب من إعدادات النظام.
+  /// الجدولة نفسها مسؤولية مراقب الهيكل الواحد، لا هذه الشاشة.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshPermissionStates();
   }
 
   Future<void> _refreshPermissionStates() async {
@@ -663,12 +678,14 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
             value: settings.bypassDoNotDisturb,
             activeThumbColor: RafiqColors.emerald,
             onChanged: (value) async {
+              // E8: نحفظ الاختيار أولاً ثم نفتح صفحة النظام، ولا نبني
+              // قناة التجاوز قبل المنح (النظام كان يتجاهل تجاوزها).
+              // عند العودة يكتشف مراقب الاستئناف المنح فيُبنى بعده.
+              await _update(settings.copyWith(bypassDoNotDisturb: value));
               if (value) {
                 await NotificationService.instance
                     .requestNotificationPolicyAccess();
-                await NotificationService.instance.recreateDndChannel();
               }
-              await _update(settings.copyWith(bypassDoNotDisturb: value));
               if (value) {
                 _snack(
                   'إن لم تسمح لرفيق في صفحة النظام، لن يتجاوز الأذان عدم الإزعاج',
@@ -803,27 +820,23 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   }
 }
 
-class _SyncStatusCard extends StatefulWidget {
+class _SyncStatusCard extends ConsumerStatefulWidget {
   const _SyncStatusCard({required this.syncAsync});
 
   final AsyncValue<PrayerSyncResult> syncAsync;
 
   @override
-  State<_SyncStatusCard> createState() => _SyncStatusCardState();
+  ConsumerState<_SyncStatusCard> createState() => _SyncStatusCardState();
 }
 
-class _SyncStatusCardState extends State<_SyncStatusCard> {
-  /// E7: إذن أُعيد فحصه بعد زر المنح في البطاقة نفسها. المنح لا
-  /// يحتاج إعادة جدولة (المنبهات قائمة، الحجب كان عند العرض)، فلا
-  /// محفّز جدولة جديد هنا — تحديث عرض فقط.
-  bool? _permittedAfterGrant;
-
+class _SyncStatusCardState extends ConsumerState<_SyncStatusCard> {
   Future<void> _grant() async {
     final service = NotificationService.instance;
     await service.requestNotificationsPermission();
     final permitted = await service.areNotificationsEnabled();
     if (!mounted) return;
-    setState(() => _permittedAfterGrant = permitted);
+    // E8: نفس مزوّد عرض الاستئناف، فلا حالة محلية قديمة تكذب لاحقاً.
+    ref.read(notificationPermissionDisplayProvider.notifier).state = permitted;
     if (!permitted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -839,6 +852,7 @@ class _SyncStatusCardState extends State<_SyncStatusCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final permittedDisplay = ref.watch(notificationPermissionDisplayProvider);
     return Card(
       color: RafiqColors.gold.withValues(alpha: 0.12),
       child: widget.syncAsync.when(
@@ -860,7 +874,7 @@ class _SyncStatusCardState extends State<_SyncStatusCard> {
             stoppedByUser: result.stoppedByUser,
             skippedDemoData: result.skippedDemoData,
             notificationsPermitted:
-                _permittedAfterGrant ?? result.notificationsPermitted,
+                permittedDisplay ?? result.notificationsPermitted,
             incomplete: result.incomplete,
             exactScheduling: result.exactScheduling,
           );

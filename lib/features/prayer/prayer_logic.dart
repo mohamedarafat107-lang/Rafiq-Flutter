@@ -523,3 +523,74 @@ bool shouldRequestNotificationPermissionOnce({
   required bool notificationsPermitted,
   required bool notificationsEnabled,
 }) => !requestedBefore && !notificationsPermitted && notificationsEnabled;
+
+/// E8: لقطة أذونات النظام الثلاثة وقت فحص واحد.
+class NotificationPermissionState {
+  const NotificationPermissionState({
+    required this.notifications,
+    required this.exactAlarms,
+    required this.dndPolicy,
+  });
+
+  final bool notifications;
+  final bool exactAlarms;
+  final bool dndPolicy;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotificationPermissionState &&
+      other.notifications == notifications &&
+      other.exactAlarms == exactAlarms &&
+      other.dndPolicy == dndPolicy;
+
+  @override
+  int get hashCode => Object.hash(notifications, exactAlarms, dndPolicy);
+}
+
+/// E8: فعل الاستئناف الواحد المسموح.
+enum ResumePermissionAction {
+  /// لا تغيّر يستحق شيئاً: لا مزامنة ولا شبكة ولا بطارية.
+  none,
+
+  /// تغيّر إذن الإشعارات وحده: المنبهات قائمة، تحديث عرض فقط.
+  refreshDisplay,
+
+  /// تغيّر منبه دقيق أو سحب سياسة DND: مزامنة E2 نفسها بمعرفات
+  /// حتمية (استبدال لا تكرار)، وبالقناة الفعلية الصحيحة.
+  resync,
+
+  /// مُنحت سياسة DND والتجاوز مفعّل: إعادة بناء قناة التجاوز بعد
+  /// ثبوت المنح ثم مزامنة. (المزامنة نفسها تضمن القناة بعلم دائم،
+  /// فلا تُعاد قناة خصّصها المستخدم إلا عند انتقال حقيقي.)
+  recreateDndAndResync,
+}
+
+/// E8: قرار نقي من لقطتين. الاستئناف العادي لا يفعل شيئاً أبداً؛
+/// إعادة جدولة مئات المنبهات فقط عند تغيّر إذن حقيقي يمسّها.
+/// سحب المنبه الدقيق يعامل كمنحه: أندرويد قد يلغي المنبهات الدقيقة
+/// القائمة، فالمزامنة تضع تقريبية فوراً بدل فراغ صامت.
+ResumePermissionAction resumePermissionAction({
+  required NotificationPermissionState? before,
+  required NotificationPermissionState after,
+  required bool bypassDoNotDisturbEnabled,
+  required bool schedulingEnabled,
+}) {
+  // أول لقطة أساس مقارنة فقط؛ مزامنة الفتح العادية عكست الحالة.
+  if (before == null || before == after) return ResumePermissionAction.none;
+  if (!schedulingEnabled) {
+    return before.notifications != after.notifications
+        ? ResumePermissionAction.refreshDisplay
+        : ResumePermissionAction.none;
+  }
+  final dndChanged =
+      bypassDoNotDisturbEnabled && before.dndPolicy != after.dndPolicy;
+  if (dndChanged && after.dndPolicy) {
+    return ResumePermissionAction.recreateDndAndResync;
+  }
+  if (before.exactAlarms != after.exactAlarms || dndChanged) {
+    return ResumePermissionAction.resync;
+  }
+  return before.notifications != after.notifications
+      ? ResumePermissionAction.refreshDisplay
+      : ResumePermissionAction.none;
+}
