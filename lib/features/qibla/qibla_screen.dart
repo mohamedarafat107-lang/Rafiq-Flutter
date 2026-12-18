@@ -11,15 +11,17 @@ import '../../app/navigation_provider.dart';
 import '../../app/theme/colors.dart';
 import '../../app/theme/typography.dart';
 import 'qibla_math.dart';
+import 'wmm2025.dart';
 
 /// شاشة القبلة (المرحلة الخامسة):
 /// موقع GPS بصلاحيات واضحة، اتجاه كروي دقيق للكعبة، بوصلة حية
 /// من المغناطيسية + التسارع مع تعويض الميل وتنعيم دائري، مسافة
 /// تقريبية، وبديل يدوي (مدينة مصرية) موسوم بوضوح عند تعذّر GPS.
 ///
-/// ملحوظة صدق: البوصلة تقرأ الشمال المغناطيسي، واتجاه القبلة محسوب
-/// من الشمال الحقيقي؛ الفرق (الانحراف المغناطيسي) صغير في مصر لكنه
-/// موجود، ونموذج تصحيحه مؤجل (انظر PHASE5-REPORT.md).
+/// E1: اتجاه البوصلة المغناطيسي يُصحَّح مرة واحدة بانحراف WMM2025
+/// المحلي إلى الشمال الحقيقي؛ رقم القبلة نفسه لا يتغير. لا تأكيد
+/// ولا اهتزاز إلا بقراءة حديثة موثوقة ومجال طبيعي وميل مقبول، ولا
+/// اتجاه حي من قراءة متجمدة.
 
 enum _LocationState {
   idle,
@@ -45,6 +47,7 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
   double? _longitude;
   double? _gpsAccuracyMeters;
   EgyptianCity? _manualCity;
+  double? _declinationDegrees;
   bool _triedLocateOnce = false;
 
   StreamSubscription<AccelerometerEvent>? _accelSub;
@@ -59,12 +62,51 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
   Timer? _sensorWatchdog;
   DateTime _lastCompassPaint = DateTime.fromMillisecondsSinceEpoch(0);
   bool _wasAligned = false;
+  DateTime? _lastAccelAt;
+  DateTime? _lastMagAt;
+  Timer? _staleTimer;
 
   bool get _hasLocation => _latitude != null && _longitude != null;
   double? get _bearing =>
       _hasLocation ? qiblaBearingDegrees(_latitude!, _longitude!) : null;
   double? get _distanceKm =>
       _hasLocation ? distanceToKaabaKm(_latitude!, _longitude!) : null;
+
+  /// قِدَم أقدم المستشعرين: توقف التسارع أو المغناطيسية وحده يكفي.
+  Duration? get _readingAge => oldestSensorAge(
+        now: DateTime.now(),
+        accelerometerAt: _lastAccelAt,
+        magnetometerAt: _lastMagAt,
+      );
+
+  bool get _hasFreshReading =>
+      _compass != null &&
+      _readingAge != null &&
+      !_readingAge!.isNegative &&
+      _readingAge! <= compassMaxReadingAge;
+
+  /// اتجاه حي: مستشعران حديثان وقراءة صالحة الآن، لا اتجاه أقدم.
+  bool get _hasLiveHeading =>
+      _hasHeading && compassHeadingLive(_compass, _readingAge);
+
+  bool get _trustworthy =>
+      _hasLiveHeading && compassReadingTrustworthy(_compass, _readingAge);
+
+  /// اتجاه العرض الحقيقي: تصحيح واحد من المغناطيسي المنعّم.
+  double get _trueHeading => _declinationDegrees == null
+      ? _displayHeading
+      : trueHeadingDegrees(_displayHeading, _declinationDegrees!);
+
+  void _computeDeclination(double altitudeMeters) {
+    _declinationDegrees = _hasLocation
+        ? magneticDeclinationDegrees(
+            latitude: _latitude!,
+            longitude: _longitude!,
+            altitudeMeters: altitudeMeters.clamp(-500.0, 9000.0),
+            date: DateTime.now(),
+          )
+        : null;
+  }
 
   @override
   void dispose() {
@@ -83,21 +125,33 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
         setState(() => _sensorSilent = true);
       }
     });
+    // توقف التدفق بعد أول قراءة: إعادة رسم عند تجاوز حد القِدَم حتى
+    // يسقط الاتجاه المتجمد من العرض الحي بلا انتظار قراءة جديدة.
+    _staleTimer?.cancel();
+    _staleTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _hasHeading && !_hasFreshReading) {
+        setState(() => _wasAligned = false);
+      }
+    });
     _accelSub = accelerometerEvents.listen(
       (event) {
         final next = Vector3(event.x, event.y, event.z);
         _accel = _accel?.lowPass(next, 0.2) ?? next;
+        _lastAccelAt = DateTime.now();
       },
       onError: (_) => _onSensorError(),
+      onDone: _onSensorError,
       cancelOnError: true,
     );
     _magSub = magnetometerEvents.listen(
       (event) {
         final next = Vector3(event.x, event.y, event.z);
         _mag = _mag?.lowPass(next, 0.2) ?? next;
+        _lastMagAt = DateTime.now();
         _updateHeading();
       },
       onError: (_) => _onSensorError(),
+      onDone: _onSensorError,
       cancelOnError: true,
     );
   }
@@ -108,6 +162,9 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
     _accelSub = null;
     _magSub = null;
     _sensorWatchdog?.cancel();
+    _staleTimer?.cancel();
+    _lastAccelAt = null;
+    _lastMagAt = null;
     // لا نعرض اتجاهاً قديماً على أنه حي عند العودة للتبويب، ولا
     // نخلط أول قراءة جديدة بمتجهات منَعّمة من جلسة سابقة.
     _accel = null;
@@ -125,6 +182,9 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
     _accelSub = null;
     _magSub = null;
     _sensorWatchdog?.cancel();
+    _staleTimer?.cancel();
+    _lastAccelAt = null;
+    _lastMagAt = null;
     if (!mounted) return;
     setState(() {
       _sensorError = true;
@@ -139,8 +199,7 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
     final heading = compassHeading(accelerometer: accel, magnetometer: mag);
     // تخفيف إعادة الرسم: 20 مرة/ثانية تكفي لحركة ناعمة.
     final now = DateTime.now();
-    if (now.difference(_lastCompassPaint).inMilliseconds < 50 &&
-        _hasHeading) {
+    if (now.difference(_lastCompassPaint).inMilliseconds < 50 && _hasHeading) {
       return;
     }
     _lastCompassPaint = now;
@@ -159,9 +218,15 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
 
   void _checkAlignment() {
     final bearing = _bearing;
-    if (bearing == null || !_hasHeading) return;
-    final diff = signedAngularDifference(_displayHeading, bearing).abs();
-    final aligned = diff <= 3;
+    if (bearing == null || !_hasLiveHeading) {
+      _wasAligned = false;
+      return;
+    }
+    final diff = signedAngularDifference(_trueHeading, bearing);
+    final aligned = qiblaAlignmentConfirmed(
+      diffDegrees: diff,
+      trustworthy: _trustworthy,
+    );
     if (aligned && !_wasAligned) {
       HapticFeedback.mediumImpact();
     }
@@ -209,6 +274,7 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
         _longitude = position.longitude;
         _gpsAccuracyMeters = position.accuracy;
         _manualCity = null;
+        _computeDeclination(position.altitude);
         _locationState = _LocationState.gpsReady;
       });
     } on TimeoutException {
@@ -228,6 +294,7 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
       _latitude = city.latitude;
       _longitude = city.longitude;
       _gpsAccuracyMeters = null;
+      _computeDeclination(0);
       _locationState = _LocationState.manualReady;
     });
   }
@@ -286,10 +353,13 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
 
     final theme = Theme.of(context);
     final bearing = _bearing;
-    final diff = (bearing != null && _hasHeading)
-        ? signedAngularDifference(_displayHeading, bearing)
+    final diff = (bearing != null && _hasLiveHeading)
+        ? signedAngularDifference(_trueHeading, bearing)
         : null;
-    final aligned = diff != null && diff.abs() <= 3;
+    final aligned = qiblaAlignmentConfirmed(
+      diffDegrees: diff,
+      trustworthy: _trustworthy,
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -318,9 +388,9 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
             const SizedBox(height: 16),
             if (bearing != null) ...[
               _CompassDial(
-                headingDegrees: _displayHeading,
+                headingDegrees: _trueHeading,
                 bearingDegrees: bearing,
-                hasHeading: _hasHeading,
+                hasHeading: _hasLiveHeading,
                 aligned: aligned,
               ),
               const SizedBox(height: 12),
@@ -329,15 +399,18 @@ class _QiblaScreenState extends ConsumerState<QiblaScreen> {
                 distanceKm: _distanceKm!,
                 diff: diff,
                 aligned: aligned,
-                hasHeading: _hasHeading,
+                hasHeading: _hasLiveHeading,
+                trustworthy: _trustworthy,
+                stale: _hasHeading && !_hasFreshReading,
               ),
               const SizedBox(height: 12),
             ],
             _CalibrationCard(
               compass: _compass,
-              hasHeading: _hasHeading,
+              hasHeading: _hasFreshReading,
               sensorError: _sensorError,
               sensorSilent: _sensorSilent,
+              declinationDegrees: _declinationDegrees,
             ),
           ],
         ),
@@ -439,8 +512,7 @@ class _LocationCard extends StatelessWidget {
               runSpacing: 8,
               children: [
                 FilledButton.icon(
-                  onPressed:
-                      state == _LocationState.loading ? null : onLocate,
+                  onPressed: state == _LocationState.loading ? null : onLocate,
                   icon: const Icon(Icons.my_location),
                   label: Text(
                     state == _LocationState.gpsReady
@@ -573,9 +645,8 @@ class _DialPainter extends CustomPainter {
     final ringPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = aligned ? 3.5 : 2
-      ..color = aligned
-          ? RafiqColors.gold
-          : RafiqColors.gold.withValues(alpha: 0.55);
+      ..color =
+          aligned ? RafiqColors.gold : RafiqColors.gold.withValues(alpha: 0.55);
     canvas.drawCircle(center, radius, ringPaint);
     canvas.drawCircle(
       center,
@@ -681,6 +752,8 @@ class _BearingSummary extends StatelessWidget {
     required this.diff,
     required this.aligned,
     required this.hasHeading,
+    required this.trustworthy,
+    required this.stale,
   });
 
   final double bearing;
@@ -688,17 +761,23 @@ class _BearingSummary extends StatelessWidget {
   final double? diff;
   final bool aligned;
   final bool hasHeading;
+  final bool trustworthy;
+  final bool stale;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final guidance = !hasHeading
-        ? 'البوصلة غير متاحة الآن؛ اتجاه القبلة ${bearing.round()}° من الشمال.'
-        : aligned
-            ? 'أنت تواجه القبلة الآن — تقبّل الله.'
-            : diff! > 0
-                ? 'أدر الهاتف يميناً ${diff!.abs().round()}° تقريباً.'
-                : 'أدر الهاتف يساراً ${diff!.abs().round()}° تقريباً.';
+    final guidance = stale
+        ? 'توقفت قراءات البوصلة؛ لا نعرض اتجاهاً قديماً على أنه حي. اتجاه القبلة ${bearing.round()}° من الشمال.'
+        : !hasHeading
+            ? 'البوصلة غير متاحة الآن؛ اتجاه القبلة ${bearing.round()}° من الشمال.'
+            : !trustworthy
+                ? 'قراءة البوصلة غير موثوقة الآن؛ عايِرها وابتعد عن المعادن قبل الاعتماد على الاتجاه.'
+                : aligned
+                    ? 'أنت تواجه القبلة الآن — تقبّل الله.'
+                    : diff! > 0
+                        ? 'أدر الهاتف يميناً ${diff!.abs().round()}° تقريباً.'
+                        : 'أدر الهاتف يساراً ${diff!.abs().round()}° تقريباً.';
     return Card(
       color: aligned
           ? RafiqColors.gold.withValues(alpha: 0.16)
@@ -770,12 +849,14 @@ class _CalibrationCard extends StatelessWidget {
     required this.hasHeading,
     required this.sensorError,
     required this.sensorSilent,
+    required this.declinationDegrees,
   });
 
   final CompassHeading? compass;
   final bool hasHeading;
   final bool sensorError;
   final bool sensorSilent;
+  final double? declinationDegrees;
 
   @override
   Widget build(BuildContext context) {
@@ -809,10 +890,28 @@ class _CalibrationCard extends StatelessWidget {
             Text(
               'إذا بدا الاتجاه غير دقيق: حرّك الهاتف في الهواء على شكل رقم 8 '
               'عدة مرات، بعيداً عن المعادن والمغناطيس وغطاء الهاتف المغناطيسي. '
-              'البوصلة تقرأ الشمال المغناطيسي، وقد تختلف درجتها قليلاً عن '
-              'الشمال الحقيقي حسب مكانك.',
+              'يُصحَّح اتجاه البوصلة من الشمال المغناطيسي إلى الحقيقي '
+              'محلياً دون إنترنت.',
               style: theme.textTheme.bodySmall,
             ),
+            const SizedBox(height: 8),
+            Text(
+              'تنبيه: مجال مغناطيسي داخل النطاق الطبيعي لا يعني أن '
+              'معايرة الهاتف صحيحة بالضرورة؛ قد يخطئ حساس الهاتف '
+              'بدرجات عدة رغم صحة الحساب، خاصة داخل المباني وقرب '
+              'المعادن. عند الشك عايِر البوصلة وقارن باتجاه معروف، '
+              'واعتمد درجة القبلة المعروضة لا السهم وحده.',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (declinationDegrees != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'صُحّح الانحراف المغناطيسي '
+                '${declinationDegrees! >= 0 ? '+' : ''}'
+                '${declinationDegrees!.toStringAsFixed(1)}° — نموذج WMM2025',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
             for (final warning in warnings) ...[
               const SizedBox(height: 10),
               Container(

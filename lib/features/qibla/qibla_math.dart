@@ -193,3 +193,55 @@ const List<EgyptianCity> egyptianCities = [
   EgyptianCity('شرم الشيخ', 27.9158, 34.3310),
   EgyptianCity('دمياط', 31.4175, 31.8144),
 ];
+
+/// E1: تحويل واحد فقط من المغناطيسي إلى الحقيقي.
+/// اتفاقية الإشارة: الحقيقي = المغناطيسي + الانحراف (موجب شرقاً).
+/// رقم القبلة الأساسي لا يُحرَّك أبداً؛ يُصحَّح اتجاه البوصلة وحده.
+double trueHeadingDegrees(double magneticDegrees, double declinationDegrees) =>
+    normalizeDegrees(magneticDegrees + declinationDegrees);
+
+/// نافذة تأكيد المواجهة المعتمدة بعد التصحيح.
+const double qiblaAlignmentWindowDegrees = 3;
+
+/// أقصى قِدَم لقراءة تُعرض حية؛ بعدها متجمدة ولا تأكيد ولا اتجاه حي.
+const Duration compassMaxReadingAge = Duration(seconds: 3);
+
+/// قِدَم القراءة المركبة = قِدَم أقدم مستشعر فيها. اتجاه البوصلة
+/// يحتاج التسارع والمغناطيسية معاً، فتوقف أيٍّ منهما وحده يجعل
+/// القراءة قديمة مهما استمر الآخر. غياب أي طابع = لا قراءة.
+Duration? oldestSensorAge({
+  required DateTime now,
+  required DateTime? accelerometerAt,
+  required DateTime? magnetometerAt,
+}) {
+  if (accelerometerAt == null || magnetometerAt == null) return null;
+  final accelAge = now.difference(accelerometerAt);
+  final magAge = now.difference(magnetometerAt);
+  return accelAge > magAge ? accelAge : magAge;
+}
+
+/// اتجاه حي يُعرض: مستشعران حديثان معاً وقراءة صالحة هندسياً الآن.
+/// قراءة غير موثوقة حديثة لا تُبقي اتجاهاً منعّماً أقدم معروضاً حياً.
+bool compassHeadingLive(CompassHeading? compass, Duration? age) =>
+    compass != null &&
+    age != null &&
+    !age.isNegative &&
+    age <= compassMaxReadingAge &&
+    compass.reliable;
+
+/// بوابة صدق E1: قراءة حديثة وموثوقة ومجال طبيعي وميل مقبول فقط
+/// تستحق تأكيداً أو اهتزازاً، مهما كان الفرق الزاوي صفراً.
+/// مجال داخل النطاق الطبيعي مؤشر تقريبي، لا ضمان صحة معايرة.
+bool compassReadingTrustworthy(CompassHeading? compass, Duration? age) =>
+    compassHeadingLive(compass, age) &&
+    compass!.fieldLooksNormal &&
+    !compass.tiltTooLarge;
+
+/// تأكيد المواجهة: داخل ±3° وبوابة الصدق مفتوحة معاً.
+bool qiblaAlignmentConfirmed({
+  required double? diffDegrees,
+  required bool trustworthy,
+}) =>
+    trustworthy &&
+    diffDegrees != null &&
+    diffDegrees.abs() <= qiblaAlignmentWindowDegrees;
