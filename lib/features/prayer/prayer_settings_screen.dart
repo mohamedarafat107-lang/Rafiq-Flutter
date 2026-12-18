@@ -803,40 +803,114 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   }
 }
 
-class _SyncStatusCard extends StatelessWidget {
+class _SyncStatusCard extends StatefulWidget {
   const _SyncStatusCard({required this.syncAsync});
 
   final AsyncValue<PrayerSyncResult> syncAsync;
+
+  @override
+  State<_SyncStatusCard> createState() => _SyncStatusCardState();
+}
+
+class _SyncStatusCardState extends State<_SyncStatusCard> {
+  /// E7: إذن أُعيد فحصه بعد زر المنح في البطاقة نفسها. المنح لا
+  /// يحتاج إعادة جدولة (المنبهات قائمة، الحجب كان عند العرض)، فلا
+  /// محفّز جدولة جديد هنا — تحديث عرض فقط.
+  bool? _permittedAfterGrant;
+
+  Future<void> _grant() async {
+    final service = NotificationService.instance;
+    await service.requestNotificationsPermission();
+    final permitted = await service.areNotificationsEnabled();
+    if (!mounted) return;
+    setState(() => _permittedAfterGrant = permitted);
+    if (!permitted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'لم يُمنح الإذن. فعّل إشعارات رفيق من إعدادات الهاتف '
+            'حتى يصلك الأذان.',
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Card(
       color: RafiqColors.gold.withValues(alpha: 0.12),
-      child: ListTile(
-        leading: const Icon(Icons.schedule_outlined),
-        title: const Text('حالة جدولة الأذان'),
-        subtitle: Text(
-          syncAsync.when(
-            loading: () => 'جارٍ جدولة إشعارات الأيام القادمة…',
-            error: (_, __) =>
-                'تعذرت الجدولة. تحقق من أذونات الإشعارات وحاول فتح الشاشة مجدداً.',
-            data: (result) {
-              if (result.skippedDemoData) {
-                return 'المواقيت المعروضة تجريبية بسبب '
-                    '${prayerFailureReason(result.failure)}، ولا مواقيت '
-                    'محفوظة لهذا الموقع بعد. لم نلغِ أي أذان أو تذكير '
-                    'مجدول سابق، وسيُحدَّث الجدول عند نجاح الجلب.';
-              }
-              final exactText = result.exactScheduling
-                  ? 'بجدولة دقيقة على الوقت'
-                  : 'بجدولة تقريبية (إذن المنبهات الدقيقة غير ممنوح)';
-              return 'مجدول ${result.scheduledCount} إشعاراً '
-                  'لأيام قادمة $exactText، ويتجدد عند فتح التطبيق.';
-            },
-          ),
-          style: theme.textTheme.bodyMedium,
+      child: widget.syncAsync.when(
+        loading: () => const ListTile(
+          leading: Icon(Icons.schedule_outlined),
+          title: Text('حالة جدولة الأذان'),
+          subtitle: Text('جارٍ جدولة إشعارات الأيام القادمة…'),
         ),
+        error: (_, __) => const ListTile(
+          leading: Icon(Icons.schedule_outlined),
+          title: Text('حالة جدولة الأذان'),
+          subtitle: Text(
+            'تعذرت الجدولة. تحقق من أذونات الإشعارات وحاول فتح '
+            'الشاشة مجدداً.',
+          ),
+        ),
+        data: (result) {
+          final status = syncDisplayStatus(
+            stoppedByUser: result.stoppedByUser,
+            skippedDemoData: result.skippedDemoData,
+            notificationsPermitted:
+                _permittedAfterGrant ?? result.notificationsPermitted,
+            incomplete: result.incomplete,
+            exactScheduling: result.exactScheduling,
+          );
+          final text = switch (status) {
+            SyncDisplayStatus.stoppedByUser =>
+              'الإشعارات متوقفة باختيارك. فعّل إشعارات الصلاة أو '
+                  'تذكيرات الأذكار متى أردت عودة الأذان.',
+            SyncDisplayStatus.demoData =>
+              'المواقيت المعروضة تجريبية بسبب '
+                  '${prayerFailureReason(result.failure)}، ولا مواقيت '
+                  'محفوظة لهذا الموقع بعد. لم نلغِ أي أذان أو تذكير '
+                  'مجدول سابق، وسيُحدَّث الجدول عند نجاح الجلب.',
+            SyncDisplayStatus.permissionDenied =>
+              'إذن الإشعارات غير ممنوح، والأذان لن يصلك حتى تمنح '
+                  'الإذن — حتى لو كانت المنبهات مجدولة في النظام.',
+            SyncDisplayStatus.incomplete =>
+              result.missingCount > 0
+                  ? 'المزامنة ناقصة: ثبت ${result.scheduledCount} من '
+                        '${result.scheduledCount + result.missingCount} '
+                        'إشعاراً. سنعيد المحاولة عند الفتح التالي، ولم '
+                        'يُلغَ أي إشعار صالح قائم.'
+                  : 'إشعارات الأذان مثبتة، لكن تنظيف إشعارات قديمة لم '
+                        'يكتمل بعد. سنعيد المحاولة عند الفتح التالي.',
+            SyncDisplayStatus.okExact =>
+              'مجدول ${result.scheduledCount} إشعاراً لأيام قادمة '
+                  'بجدولة دقيقة على الوقت، ويتجدد عند فتح التطبيق.',
+            SyncDisplayStatus.okInexact =>
+              'مجدول ${result.scheduledCount} إشعاراً لأيام قادمة '
+                  'بجدولة تقريبية (إذن المنبهات الدقيقة غير ممنوح)، '
+                  'ويتجدد عند فتح التطبيق.',
+          };
+          return ListTile(
+            leading: const Icon(Icons.schedule_outlined),
+            title: const Text('حالة جدولة الأذان'),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(text, style: theme.textTheme.bodyMedium),
+                if (status == SyncDisplayStatus.permissionDenied)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: FilledButton(
+                      onPressed: _grant,
+                      child: const Text('منح إذن الإشعارات'),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }

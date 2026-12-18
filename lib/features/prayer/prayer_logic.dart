@@ -471,3 +471,55 @@ bool isCompleteMonth(List<DayPrayers> days, int year, int month) {
   }
   return seen.length == expected.length;
 }
+
+/// E7: الحالة الواحدة الصادقة التي تعرضها بطاقة جدولة الأذان.
+/// لا حالة تقول «مجدول» وإشعارات النظام ممنوعة، و«متوقفة باختيار
+/// المستخدم» لا تُلصق بفشل إذن، والمزامنة الناقصة لا تتنكر نجاحاً.
+enum SyncDisplayStatus {
+  /// المستخدم عطّل إشعارات الصلاة وتذكيرات الأذكار كلها صراحة.
+  stoppedByUser,
+
+  /// مواقيت تجريبية: آخر جدول صالح محفوظ كما هو (E5).
+  demoData,
+
+  /// إذن إشعارات النظام غير ممنوح: المنبهات قد تكون مجدولة لكن
+  /// النظام يحجب الإشعار عند وقته، فالأذان لن يصل.
+  permissionDenied,
+
+  /// مزامنة E2 لم تثبت كل المستهدفات في المعلقة رغم محاولة ثانية.
+  incomplete,
+
+  /// سليمة بجدولة دقيقة على الوقت.
+  okExact,
+
+  /// سليمة لكن بجدولة تقريبية (منبه دقيق غير ممنوح).
+  okInexact,
+}
+
+/// أولوية E7 المعتمدة: متوقفة باختيارك، فتجريبي (E5)، فإذن ممنوع،
+/// فناقصة، فسليمة. الترتيب مهم: إذن ممنوع يخفي أي ادعاء جدولة،
+/// وتعطيل المستخدم لا يُقرأ فشلاً.
+SyncDisplayStatus syncDisplayStatus({
+  required bool stoppedByUser,
+  required bool skippedDemoData,
+  required bool notificationsPermitted,
+  required bool incomplete,
+  required bool exactScheduling,
+}) {
+  if (stoppedByUser) return SyncDisplayStatus.stoppedByUser;
+  if (skippedDemoData) return SyncDisplayStatus.demoData;
+  if (!notificationsPermitted) return SyncDisplayStatus.permissionDenied;
+  if (incomplete) return SyncDisplayStatus.incomplete;
+  return exactScheduling
+      ? SyncDisplayStatus.okExact
+      : SyncDisplayStatus.okInexact;
+}
+
+/// E7: هل نطلب إذن الإشعارات عند أول تشغيل الآن؟ مرة واحدة فقط في
+/// عمر التثبيت: لا طلب ثانٍ بعد رفض أو «ليس الآن»، ولا طلب والإذن
+/// ممنوح، ولا طلب وإشعارات رفيق متوقفة باختيار المستخدم.
+bool shouldRequestNotificationPermissionOnce({
+  required bool requestedBefore,
+  required bool notificationsPermitted,
+  required bool notificationsEnabled,
+}) => !requestedBefore && !notificationsPermitted && notificationsEnabled;

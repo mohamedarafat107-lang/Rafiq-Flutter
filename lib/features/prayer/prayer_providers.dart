@@ -156,6 +156,10 @@ class PrayerSyncResult {
     required this.scheduledCount,
     required this.exactScheduling,
     required this.skippedDemoData,
+    required this.notificationsPermitted,
+    this.stoppedByUser = false,
+    this.incomplete = false,
+    this.missingCount = 0,
     this.failure,
   });
 
@@ -170,6 +174,17 @@ class PrayerSyncResult {
 
   /// سبب فشل التحديث عند التجريبي/المحفوظ، لرسالة صادقة في الإعدادات.
   final PrayerFetchFailure? failure;
+
+  /// E7: إذن إشعارات النظام الفعلي وقت المزامنة. بدونه المنبهات
+  /// مجدولة لكن محجوبة عند العرض، فلا يجوز ادعاء «مجدول».
+  final bool notificationsPermitted;
+
+  /// E7: المستخدم عطّل كل شيء صراحة — ليست فشلاً ولا إذناً مفقوداً.
+  final bool stoppedByUser;
+
+  /// E7: مزامنة E2 لم تثبت كل المستهدفات، و[missingCount] عدد الناقص.
+  final bool incomplete;
+  final int missingCount;
 }
 
 /// مزامنة الإشعارات والويدجت: تعمل عند فتح التطبيق (تُراقب من الهيكل)
@@ -180,6 +195,9 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
   final azkar = ref.watch(azkarRemindersProvider);
   final now = DateTime.now();
 
+  // E7: فحص إذن فعلي رخيص مع كل مزامنة، قراءة حالة فقط لا جدولة.
+  final notificationsPermitted = await NotificationService.instance
+      .areNotificationsEnabled();
   final action = prayerSyncAction(
     source: daysData.source,
     notificationsEnabled: settings.notificationsEnabled,
@@ -196,6 +214,7 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
       scheduledCount: 0,
       exactScheduling: false,
       skippedDemoData: true,
+      notificationsPermitted: notificationsPermitted,
       failure: daysData.failure,
     );
   }
@@ -214,6 +233,8 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
       scheduledCount: 0,
       exactScheduling: false,
       skippedDemoData: daysData.source == PrayerTimesSource.demo,
+      notificationsPermitted: notificationsPermitted,
+      stoppedByUser: true,
       failure: daysData.failure,
     );
   }
@@ -242,6 +263,9 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
     scheduledCount: result.scheduled,
     exactScheduling: result.exact,
     skippedDemoData: false,
+    notificationsPermitted: notificationsPermitted,
+    incomplete: result.incomplete,
+    missingCount: result.missingCount,
     failure: daysData.failure,
   );
 });
