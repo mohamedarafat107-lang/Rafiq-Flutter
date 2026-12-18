@@ -11,6 +11,9 @@ import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetPlugin
+import java.util.Calendar
+import java.util.Locale
+import org.json.JSONObject
 import es.antonborri.home_widget.HomeWidgetProvider
 
 /**
@@ -41,8 +44,16 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            // سفر: علم دائم يُنهي بيانات قبل التغيّر بصدق حتى فتح
+            // التطبيق ومزامنة بطابع أحدث. انتقال DST لا يطلق هذا الحدث.
+            HomeWidgetPlugin.getData(context).edit()
+                .putLong("widget_tz_changed_at", System.currentTimeMillis())
+                .apply()
+        }
         when (intent.action) {
             ACTION_REFRESH,
+            Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 val manager = AppWidgetManager.getInstance(context)
@@ -60,50 +71,47 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         val views = RemoteViews(context.packageName, R.layout.widget_prayer)
         val now = System.currentTimeMillis()
 
-        val city = widgetData.getString("city_label", "") ?: ""
-        val hijri = widgetData.getString("hijri_label", "") ?: ""
-        val todayPrayers = widgetData.getString("today_prayers", "") ?: ""
-        val updated = widgetData.getString("updated_label", "") ?: ""
+        // مرحلة 1: v2 فقط للعرض. المفاتيح القديمة باقية لرجوع نسخة
+        // أقدم، لكنها بلا تاريخ يوم فلا تُعرض هنا أبداً.
+        val resolved = resolveV2(widgetData, now)
+        val city = resolved?.city ?: "" // لا مدينة قديمة عند المنتهية
+        val hijri = resolved?.hijri ?: ""
+        val todayPrayers = resolved?.todayLines ?: ""
+        val next = resolved?.next
 
-        // الصلاة القادمة فعلاً الآن من القائمة المحفوظة، لا ما كان قادماً
-        // وقت آخر فتح للتطبيق.
-        val next = parseUpcoming(widgetData.getString("upcoming_entries", "") ?: "")
-            .firstOrNull { it.epochMillis > now }
-
-        // لا نص فارغاً أبداً: الويدجت بلا بيانات يعرض هوية رفيق
-        // ودعوة فتح التطبيق، لا فراغاً يبدو عطلاً.
         views.setTextViewText(R.id.widget_city, city)
         views.setTextViewText(R.id.widget_hijri, hijri)
-        if (next != null) {
-            views.setTextViewText(R.id.widget_next_name, "الصلاة القادمة: ${next.name}")
-            views.setTextViewText(R.id.widget_next_time, next.clock)
-            views.setTextViewText(
-                R.id.widget_remaining,
-                formatRemaining(next.epochMillis - now)
-            )
-            views.setViewVisibility(R.id.widget_remaining, View.VISIBLE)
-        } else {
-            val fallbackName =
-                widgetData.getString("next_prayer_name", null)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "افتح رفيق لتحديث المواقيت"
-            views.setTextViewText(R.id.widget_next_name, fallbackName)
+        if (resolved == null) {
+            // منتهية: رسالة فقط، بلا صلاة أو متبقٍ أو مواقيت سابق.
+            views.setTextViewText(R.id.widget_next_name, "افتح رفيق لتحديث المواقيت")
             views.setTextViewText(R.id.widget_next_time, "")
-            val remaining = widgetData.getString("remaining_text", "") ?: ""
-            views.setTextViewText(R.id.widget_remaining, remaining)
-            views.setViewVisibility(
-                R.id.widget_remaining,
-                if (remaining.isBlank()) View.GONE else View.VISIBLE
+            views.setTextViewText(R.id.widget_remaining, "")
+            views.setViewVisibility(R.id.widget_remaining, View.GONE)
+            views.setTextViewText(R.id.widget_today, "افتح رفيق لتحديث المواقيت")
+            views.setTextViewText(R.id.widget_updated, "رفيق – مواقيت الصلاة")
+        } else {
+            if (next != null) {
+                views.setTextViewText(R.id.widget_next_name, "الصلاة القادمة: ${next.name}")
+                views.setTextViewText(R.id.widget_next_time, next.clock)
+                views.setTextViewText(
+                    R.id.widget_remaining, formatRemaining(next.epochMillis - now)
+                )
+                views.setViewVisibility(R.id.widget_remaining, View.VISIBLE)
+            } else {
+                views.setTextViewText(R.id.widget_next_name, "افتح رفيق لتحديث المواقيت")
+                views.setTextViewText(R.id.widget_next_time, "")
+                views.setTextViewText(R.id.widget_remaining, "")
+                views.setViewVisibility(R.id.widget_remaining, View.GONE)
+            }
+            views.setTextViewText(R.id.widget_today, todayPrayers)
+            views.setTextViewText(
+                R.id.widget_updated,
+                if (resolved.stale) {
+                    if (resolved.updated.isBlank()) "بيانات قديمة – افتح رفيق للتحديث"
+                    else "${resolved.updated} – افتح رفيق للتحديث"
+                } else resolved.updated.ifBlank { "رفيق – مواقيت الصلاة" }
             )
         }
-        views.setTextViewText(
-            R.id.widget_today,
-            todayPrayers.ifBlank { "افتح رفيق لتحديث المواقيت" }
-        )
-        views.setTextViewText(
-            R.id.widget_updated,
-            updated.ifBlank { "رفيق – مواقيت الصلاة" }
-        )
         Log.d(
             TAG,
             "buildViews next=${next?.name} city=$city " +
@@ -132,14 +140,13 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
      */
     private fun scheduleNextRefresh(context: Context, widgetData: SharedPreferences) {
         val now = System.currentTimeMillis()
-        val next = parseUpcoming(widgetData.getString("upcoming_entries", "") ?: "")
-            .firstOrNull { it.epochMillis > now }
-        val thirtyMinutes = now + 30 * 60 * 1000L
-        val triggerAt = if (next != null) {
-            minOf(next.epochMillis + 60 * 1000L, thirtyMinutes)
-        } else {
-            thirtyMinutes
-        }
+        val next = resolveV2(widgetData, now)?.next
+        // أقرب حدث: 30 دقيقة كما هي، أو بعد الصلاة بدقيقة، أو بعد
+        // منتصف الليل بقليل حتى يتبدل اليوم دون فتح التطبيق. منبه
+        // غير دقيق قد يتأخر في الخمول؛ لا وعد بدقة ثانية.
+        val candidates = mutableListOf(now + 30 * 60 * 1000L, nextMidnight(now) + 5000L)
+        if (next != null) candidates.add(next.epochMillis + 60 * 1000L)
+        val triggerAt = candidates.min()
         val intent = Intent(context, RafiqPrayerWidgetProvider::class.java).apply {
             action = ACTION_REFRESH
         }
@@ -167,14 +174,83 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         val clock: String
     )
 
-    private fun parseUpcoming(raw: String): List<UpcomingEntry> {
-        if (raw.isBlank()) return emptyList()
-        return raw.split(";").mapNotNull { entry ->
-            val parts = entry.split("|")
-            if (parts.size != 3) return@mapNotNull null
-            val epoch = parts[1].toLongOrNull() ?: return@mapNotNull null
-            UpcomingEntry(parts[0], epoch, parts[2])
+    private data class WidgetDay(val hijri: String, val prayers: List<Triple<UpcomingEntry, Boolean, String>>)
+
+    private data class Resolved(
+        val city: String, val hijri: String, val todayLines: String,
+        val next: UpcomingEntry?, val stale: Boolean, val updated: String
+    )
+
+    private fun dateKey(millis: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = millis }
+        // Locale.US ملزمة: أرقام عربية محلية لا تطابق مفتاح Dart.
+        return String.format(
+            Locale.US, "%04d-%02d-%02d",
+            c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    private fun nextMidnight(now: Long): Long =
+        Calendar.getInstance().apply {
+            timeInMillis = now
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    /** null = منتهية. يوم ناقص/تالف يُسقط ولا يُخمَّن. */
+    private fun resolveV2(widgetData: SharedPreferences, now: Long): Resolved? {
+        val raw = widgetData.getString("widget_days_v2", "") ?: ""
+        if (raw.isBlank()) return null
+        val root = try { JSONObject(raw) } catch (_: Exception) { return null }
+        if (root.optInt("v", -1) != 2 || !root.has("syncedAt")) return null
+        val syncedAt = root.optLong("syncedAt", -1L)
+        if (syncedAt < 0) return null
+        if (widgetData.getLong("widget_tz_changed_at", 0L) > syncedAt) return null
+        val days = root.optJSONArray("days") ?: return null
+        val valid = sortedMapOf<String, WidgetDay>()
+        for (i in 0 until days.length()) {
+            val day = days.optJSONObject(i) ?: continue
+            val date = day.optString("date")
+            val arr = day.optJSONArray("prayers") ?: continue
+            if (date.isBlank() || arr.length() != 6) continue
+            val prayers = mutableListOf<Triple<UpcomingEntry, Boolean, String>>()
+            val keys = mutableSetOf<String>()
+            var previous = Long.MIN_VALUE
+            var ok = true
+            for (j in 0 until arr.length()) {
+                val p = arr.optJSONObject(j)
+                if (p == null || !p.has("e")) { ok = false; break }
+                val epoch = p.optLong("e", -1L)
+                val key = p.optString("k"); val name = p.optString("n")
+                val clock = p.optString("c")
+                if (epoch < 0 || key.isBlank() || name.isBlank() || clock.isBlank() ||
+                    dateKey(epoch) != date || epoch <= previous
+                ) { ok = false; break }
+                previous = epoch; keys.add(key)
+                prayers.add(Triple(UpcomingEntry(name, epoch, clock), p.optInt("o", 0) == 1, key))
+            }
+            if (ok && keys.size == 6 && !valid.containsKey(date)) {
+                valid[date] = WidgetDay(day.optString("hijri"), prayers)
+            }
         }
+        val todayKey = dateKey(now)
+        val today = valid[todayKey] ?: return null
+        val age = now - syncedAt
+        val stale = age < 0 || age > 3L * 24 * 60 * 60 * 1000L
+        // القادمة لليوم وغداً المتجاورين فقط: فجوة غد لا تعرض بعد غد.
+        val tomorrowKey = dateKey(nextMidnight(now) + 12L * 60 * 60 * 1000L)
+        var next: UpcomingEntry? = null
+        for (date in listOf(todayKey, tomorrowKey)) {
+            val day = valid[date] ?: continue
+            next = day.prayers.firstOrNull { it.second && it.first.epochMillis > now }?.first
+            if (next != null) break
+        }
+        return Resolved(
+            root.optString("city"), today.hijri,
+            today.prayers.joinToString("\n") { "${it.first.name}  ${it.first.clock}" },
+            next, stale, root.optString("updated")
+        )
     }
 
     private fun formatRemaining(durationMillis: Long): String {
