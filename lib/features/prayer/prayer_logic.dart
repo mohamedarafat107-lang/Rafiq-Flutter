@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../shared/models/prayer_time.dart';
 import 'prayer_models.dart';
 
@@ -392,9 +394,185 @@ Map<String, String> buildWidgetData({
         : formatRemainingShort(next.time.difference(now)),
     'today_prayers': todayLines,
     'upcoming_entries': entries,
+    'widget_days_v2': buildWidgetDaysV2(days: days, now: now),
     'updated_label':
         'آخر تحديث ${formatClock(now)} – ${now.day}/${now.month}/${now.year}',
   };
+}
+
+/// مرحلة الويدجت 1: بيانات اليوم + 14 يوماً قادمة، كل مجموعة مربوطة
+/// بتاريخها الفعلي لا بترتيبها. المفاتيح القديمة تبقى مكتوبة للرجوع
+/// الآمن لنسخة أقدم، لكن مزود النسخة الجديدة لا يعرضها أبداً لأنها
+/// لا تحمل تاريخ يومها وقد تعرض أمس كأنه اليوم.
+const widgetStaleAfter = Duration(days: 3);
+
+enum WidgetDataState {
+  /// اليوم الحالي مغطى ببيانات كاملة ومزامنة ليست أقدم من الحد.
+  valid,
+
+  /// اليوم مغطى ومواقيته حقيقية لتاريخه، لكن آخر مزامنة أقدم من
+  /// الحد المعلن (أو طابعها مستقبلي بساعة جهاز مضطربة): تُعرض
+  /// موسومة بآخر تحديث لأن الموقع/الإعدادات قد تكون تغيرت.
+  staleUsable,
+
+  /// اليوم غير مغطى أو البيانات مفقودة/تالفة: رسالة فتح فقط،
+  /// بلا اسم صلاة ولا متبقٍ ولا مواقيت يوم سابق.
+  expired,
+}
+
+String _widgetDateKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+bool _completeWidgetDay(DayPrayers day) {
+  if (day.prayers.length != PrayerKey.values.length) return false;
+  final keys = day.prayers.map((p) => p.key).toSet();
+  if (keys.length != PrayerKey.values.length) return false;
+  DateTime? previous;
+  for (final key in PrayerKey.values) {
+    final time = day.prayerOf(key)!.time;
+    if (_widgetDateKey(time) != _widgetDateKey(day.date)) return false;
+    if (previous != null && !time.isAfter(previous)) return false;
+    previous = time;
+  }
+  return true;
+}
+
+String buildWidgetDaysV2({required List<DayPrayers> days, required DateTime now}) {
+  final byDate = <String, DayPrayers>{};
+  for (final day in days) {
+    if (!_completeWidgetDay(day)) continue;
+    byDate.putIfAbsent(_widgetDateKey(day.date), () => day);
+  }
+  final dates = byDate.keys.toList()..sort();
+  return jsonEncode({
+    'v': 2,
+    'syncedAt': now.millisecondsSinceEpoch,
+    'city': dates.isEmpty ? '' : byDate[dates.first]!.cityLabel,
+    // وسم التحديث بداخل v2 نفسه: العرض مفتاح واحد، فلا وسم من
+    // مزامنة ومواقيت من أخرى عند قتل منتصف كتابة.
+    'updated':
+        'آخر تحديث ${formatClock(now)} – ${now.day}/${now.month}/${now.year}',
+    'days': [
+      for (final date in dates)
+        {
+          'date': date,
+          'hijri': byDate[date]!.hijriLabel ?? '',
+          'prayers': [
+            for (final key in PrayerKey.values)
+              {
+                'k': key.name,
+                'n': key.arabicName,
+                'e': byDate[date]!.prayerOf(key)!.time.millisecondsSinceEpoch,
+                'c': formatClock(byDate[date]!.prayerOf(key)!.time),
+                'o': key.isObligatory ? 1 : 0,
+              },
+          ],
+        },
+    ],
+  });
+}
+
+/// مرآة Dart نقية لمنطق مزود Kotlin نفسه، حتى يُختبر اختيار اليوم
+/// والحالة آلياً؛ صيغة JSON هي العقد المشترك بين الطرفين.
+({WidgetDataState state, String? date, String? nextName, int? nextEpoch, String todayLines, String hijri, String updated})
+resolveWidgetDaysV2(String? raw, DateTime now, {int? timezoneChangedAt}) {
+  const expired = (
+    state: WidgetDataState.expired,
+    date: null,
+    nextName: null,
+    nextEpoch: null,
+    todayLines: '',
+    hijri: '',
+    updated: '',
+  );
+  if (raw == null || raw.isEmpty) return expired;
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } on FormatException {
+    return expired;
+  }
+  if (decoded is! Map || decoded['v'] != 2 || decoded['days'] is! List) {
+    return expired;
+  }
+  final syncedAt = decoded['syncedAt'];
+  if (syncedAt is! int) return expired;
+  // سفر/تغيّر منطقة بعد المزامنة: ساعات منطقة المزامنة ومدينتها قد
+  // لا تعودان مدينته، وإزاحة صغيرة كانت ستمر «صالحة». منتهية صادقة
+  // حتى فتح التطبيق وإعادة المزامنة بطابع أحدث من علم التغيّر.
+  if (timezoneChangedAt != null && timezoneChangedAt > syncedAt) {
+    return expired;
+  }
+  final validDays = <String, Map>{};
+  for (final day in decoded['days'] as List) {
+    if (day is! Map || day['date'] is! String || day['prayers'] is! List) continue;
+    final prayers = day['prayers'] as List;
+    if (prayers.length != PrayerKey.values.length) continue;
+    var ok = true;
+    int? previous;
+    final keys = <String>{};
+    for (final prayer in prayers) {
+      if (prayer is! Map ||
+          prayer['k'] is! String ||
+          prayer['n'] is! String ||
+          prayer['e'] is! int ||
+          prayer['c'] is! String ||
+          prayer['o'] is! int) {
+        ok = false;
+        break;
+      }
+      keys.add(prayer['k'] as String);
+      final epoch = prayer['e'] as int;
+      if (_widgetDateKey(DateTime.fromMillisecondsSinceEpoch(epoch)) != day['date'] ||
+          (previous != null && epoch <= previous)) {
+        ok = false;
+        break;
+      }
+      previous = epoch;
+    }
+    if (ok && keys.length == PrayerKey.values.length) {
+      validDays.putIfAbsent(day['date'] as String, () => day);
+    }
+  }
+  final todayKey = _widgetDateKey(now);
+  final today = validDays[todayKey];
+  if (today == null) return expired;
+  final age = now.millisecondsSinceEpoch - syncedAt;
+  final state = (age < 0 || age > widgetStaleAfter.inMilliseconds)
+      ? WidgetDataState.staleUsable
+      : WidgetDataState.valid;
+  // القادمة لليوم وغداً المتجاورين فقط: غداً تالف/غائب وبعد غد صالح
+  // لا يعرض صلاة بعد غد كقادمة بمتبقٍ يتجاوز يوماً.
+  final tomorrowKey =
+      _widgetDateKey(DateTime(now.year, now.month, now.day + 1));
+  final dates = [
+    todayKey,
+    if (validDays.containsKey(tomorrowKey)) tomorrowKey,
+  ];
+  Map? next;
+  for (final date in dates) {
+    for (final prayer in validDays[date]!['prayers'] as List) {
+      final p = prayer as Map;
+      if (p['o'] == 1 && (p['e'] as int) > now.millisecondsSinceEpoch) {
+        next = p;
+        break;
+      }
+    }
+    if (next != null) break;
+  }
+  return (
+    state: state,
+    date: todayKey,
+    nextName: next?['n'] as String?,
+    nextEpoch: next?['e'] as int?,
+    todayLines: (today['prayers'] as List)
+        .map((p) => '${(p as Map)['n']}  ${p['c']}')
+        .join('\n'),
+    hijri: today['hijri'] as String? ?? '',
+    updated: decoded['updated'] as String? ?? '',
+  );
 }
 
 /// قرار مزامنة الإشعارات (E5). قاعدة صارمة: فشل الجلب أو البيانات

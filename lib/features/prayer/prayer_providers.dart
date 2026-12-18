@@ -197,6 +197,9 @@ final notificationPermissionDisplayProvider = StateProvider<bool?>(
 /// مزامنة الإشعارات والويدجت: تعمل عند فتح التطبيق (تُراقب من الهيكل)
 /// وتُعاد تلقائياً عند تغيير إعدادات الصلاة أو الأذكار أو المواقيت.
 final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
+  // حارس جيل الويدجت: يُخصَّص قبل أي انتظار، فمزامنة بدأت لاحقاً
+  // أكبر جيلاً دائماً ولا تكتب أقدم فوقها ولا تختلط مفاتيحهما.
+  final widgetGeneration = PrayerWidgetService.instance.nextGeneration();
   final settings = await ref.watch(prayerSettingsProvider.future);
   final daysData = await ref.watch(prayerDaysProvider.future);
   final azkar = ref.watch(azkarRemindersProvider);
@@ -234,6 +237,7 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
     if (daysData.source != PrayerTimesSource.demo) {
       await PrayerWidgetService.instance.update(
         buildWidgetData(days: daysData.days, now: now),
+        generation: widgetGeneration,
       );
     }
     return PrayerSyncResult(
@@ -278,6 +282,7 @@ final prayerSyncProvider = FutureProvider<PrayerSyncResult>((ref) async {
   );
   await PrayerWidgetService.instance.update(
     buildWidgetData(days: daysData.days, now: now),
+    generation: widgetGeneration,
   );
   return PrayerSyncResult(
     scheduledCount: result.scheduled,
