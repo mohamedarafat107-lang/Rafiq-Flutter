@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/notifications/notification_service.dart';
+import '../features/azkar/azkar_providers.dart';
 import '../features/azkar/azkar_screen.dart';
 import '../features/prayer/prayer_logic.dart';
 import '../features/home/home_screen.dart';
@@ -21,17 +22,88 @@ class RafiqShell extends ConsumerStatefulWidget {
   ConsumerState<RafiqShell> createState() => _RafiqShellState();
 }
 
-class _RafiqShellState extends ConsumerState<RafiqShell> {
+class _RafiqShellState extends ConsumerState<RafiqShell>
+    with WidgetsBindingObserver {
   /// E7: علم دائم جديد فقط؛ مفاتيح بيانات المستخدم لا تُمسّ.
   static const _permissionRequestedKey = 'notification_permission_requested_v1';
+
+  /// E8: آخر لقطة أذونات معروفة، وحارس منع فحصي استئناف متزامنين.
+  NotificationPermissionState? _knownPermissions;
+  bool _checkingResume = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // أساس المقارنة من فتح التطبيق: مزامنة الفتح عكست هذه الحالة،
+    // فأي اختلاف عند استئناف لاحق تغيّر حقيقي حدث في إعدادات النظام.
+    _capturePermissionBaseline();
     // بعد أول عرض للرئيسية، لا قبلها: سياق قبل حوار النظام.
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _maybeRequestPermissionOnce(),
     );
+  }
+
+  Future<void> _capturePermissionBaseline() async {
+    try {
+      _knownPermissions ??= await NotificationService.instance
+          .permissionState();
+    } catch (_) {
+      // بلا أساس يصبح أول استئناف هو الأساس، بلا مزامنة عمياء.
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _onResumed();
+  }
+
+  /// E8: العودة من إعدادات النظام تكفي وحدها، دون قتل التطبيق.
+  /// لا تغيّر = لا شيء إطلاقاً. تغيّر منبه دقيق (منح أو سحب) أو سياسة
+  /// DND مفعّلة = إبطال مزامنة الإشعارات فقط، فتعيد الجدولة بالنمط
+  /// والقناة الصحيحين عبر قفل E2 وجيله ومعرفاته الحتمية، بلا جلب
+  /// شبكي جديد (المواقيت من مزودها المحفوظ). إذن إشعارات وحده =
+  /// تحديث عرض. فشل المزامنة لا يحدّث الأساس، فيعيد الاستئناف
+  /// التالي المحاولة بدل نسيان التغيّر.
+  Future<void> _onResumed() async {
+    if (_checkingResume) return;
+    _checkingResume = true;
+    try {
+      final after = await NotificationService.instance.permissionState();
+      if (!mounted) return;
+      ref.read(notificationPermissionDisplayProvider.notifier).state =
+          after.notifications;
+      final settings = await ref.read(prayerSettingsProvider.future);
+      final azkar = ref.read(azkarRemindersProvider);
+      final action = resumePermissionAction(
+        before: _knownPermissions,
+        after: after,
+        bypassDoNotDisturbEnabled: settings.bypassDoNotDisturb,
+        schedulingEnabled:
+            settings.notificationsEnabled ||
+            azkar.morningEnabled ||
+            azkar.eveningEnabled,
+      );
+      if (action == ResumePermissionAction.resync ||
+          action == ResumePermissionAction.recreateDndAndResync) {
+        // قناة التجاوز تضمنها المزامنة نفسها بعد ثبوت المنح وبعلم
+        // دائم، فلا بناء مكرر هنا. ننتظر اكتمالها قبل اعتماد الأساس.
+        ref.invalidate(prayerSyncProvider);
+        await ref.read(prayerSyncProvider.future);
+      }
+      _knownPermissions = after;
+    } catch (_) {
+      // تعذر فحص أو مزامنة: الأساس القديم باقٍ، والاستئناف التالي
+      // يعيد المحاولة. لا حلقة انتظار ولا إزعاج للمستخدم.
+    } finally {
+      _checkingResume = false;
+    }
   }
 
   /// E7: طلب إذن الإشعارات مرة واحدة فقط في عمر التثبيت. العلم يُكتب
