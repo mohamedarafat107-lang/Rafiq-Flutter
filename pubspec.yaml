@@ -2,7 +2,7 @@ name: rafiq
 description: "Rafiq - رفيق: تطبيق إسلامي للصلاة والعبادات (إعادة بناء Flutter، المرحلة الأولى)"
 publish_to: 'none'
 # versionCode (الرقم بعد +) أعلى من v1.3.3 (8) حتى يتثبّت فوق النسخة الحالية
-version: 2.0.11+20
+version: 2.0.12+21
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
