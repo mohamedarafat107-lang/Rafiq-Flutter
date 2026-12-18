@@ -33,7 +33,14 @@ class NotificationService {
 
   // قنوات الإشعار: الصوت يُثبَّت عند الإنشاء، فكل صوت له قناته.
   static const String adhanChannelId = 'rafiq_adhan_v1';
-  static const String adhanDndChannelId = 'rafiq_adhan_dnd_v1';
+
+  /// E8 تكميلي: معرّف جديد عمداً. قناة v1 أُنشئت في نسخ سابقة عند كل
+  /// تهيئة قبل منح سياسة DND، وأندرويد رسمياً يستعيد القناة المحذوفة
+  /// بإعداداتها القديمة إن أُعيد إنشاؤها بنفس المعرّف، فحذفها وإعادة
+  /// بنائها لا يضمنان bypassDnd. قناة v2 لا تُنشأ إلا بعد ثبوت المنح،
+  /// فتولد بالتجاوز من أول إنشاء.
+  static const String adhanDndChannelId = 'rafiq_adhan_dnd_v2';
+  static const String _legacyDndChannelId = 'rafiq_adhan_dnd_v1';
   static const String alertChannelId = 'rafiq_alert_v1';
   static const String silentChannelId = 'rafiq_silent_v1';
   static const String remindersChannelId = 'rafiq_reminders_v1';
@@ -78,19 +85,8 @@ class NotificationService {
         enableVibration: true,
       ),
     );
-    await android.createNotificationChannel(
-      const AndroidNotificationChannel(
-        adhanDndChannelId,
-        'أذان الصلاة (تجاوز عدم الإزعاج)',
-        description: 'أذان كامل يتجاوز وضع عدم الإزعاج إن سمح النظام',
-        importance: Importance.max,
-        playSound: true,
-        sound: adhanSound,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        enableVibration: true,
-        bypassDnd: true,
-      ),
-    );
+    // قناة تجاوز DND لا تُنشأ هنا أبداً (E8): إنشاؤها قبل منح السياسة
+    // يثبّتها بلا تجاوز، وتُنشأ في ensureDndChannelReady بعد المنح فقط.
     await android.createNotificationChannel(
       const AndroidNotificationChannel(
         alertChannelId,
@@ -149,18 +145,57 @@ class NotificationService {
 
   /// يفتح إعدادات «عدم الإزعاج» للسماح لقناة الأذان بتجاوزه.
   /// يجب استدعاؤها قبل إنشاء قناة bypassDnd حتى لا يتجاهلها النظام؛
-  /// لذلك بعد منح الإذن نعيد إنشاء القناة (حذف ثم إنشاء) في
+  /// لذلك قناة v2 لا تُنشأ إلا بعد منح الإذن في
   /// [recreateDndChannel].
   Future<void> requestNotificationPolicyAccess() async {
     await initialize();
     await _android?.requestNotificationPolicyAccess();
   }
 
+  /// E8: هل إذن سياسة «عدم الإزعاج» ممنوح فعلاً الآن؟ واجهة الحزمة
+  /// المثبتة نفسها (منذ 19.2، والمشروع على 20.x) — لا قناة أصلية
+  /// ولا مكتبة جديدة.
+  Future<bool> hasNotificationPolicyAccess() async {
+    await initialize();
+    return await _android?.hasNotificationPolicyAccess() ?? false;
+  }
+
+  static const _dndChannelReadyKey = 'dnd_channel_built_with_policy_v2';
+
+  /// E8: قناة التجاوز تُبنى فقط بعد ثبوت منح السياسة، ومرة واحدة لكل
+  /// انتقال منح (علم دائم). إعادة البناء تمسح تخصيص المستخدم للقناة
+  /// في إعدادات الهاتف، فلا تحدث عند كل مزامنة. العلم الغائب عند أول
+  /// تحديث يصلح أيضاً قناة بُنيت قبل المنح في نسخة سابقة، مرة واحدة.
+  Future<void> ensureDndChannelReady() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_dndChannelReadyKey) ?? false) return;
+    await recreateDndChannel();
+    await prefs.setBool(_dndChannelReadyKey, true);
+  }
+
+  /// سُحبت السياسة: المنح التالي انتقال جديد يستحق بناء قناة بعده.
+  Future<void> markDndChannelNotReady() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_dndChannelReadyKey, false);
+  }
+
+  /// E8: لقطة الأذونات الثلاثة لفحص الاستئناف. قراءات نظام رخيصة،
+  /// لا شبكة ولا جدولة.
+  Future<NotificationPermissionState> permissionState() async =>
+      NotificationPermissionState(
+        notifications: await areNotificationsEnabled(),
+        exactAlarms: await canScheduleExact(),
+        dndPolicy: await hasNotificationPolicyAccess(),
+      );
+
   Future<void> recreateDndChannel() async {
     await initialize();
     final android = _android;
     if (android == null) return;
-    await android.deleteNotificationChannel(channelId: adhanDndChannelId);
+    // حذف يتيمة v1 فقط حتى لا تربك إعدادات الهاتف؛ v2 لا تُحذف أبداً
+    // لأن إعادة إنشاء نفس المعرّف تستعيد إعدادات قديمة. إنشاء موجودة
+    // أصلاً آمن: أندرويد يحدّث الاسم والوصف ويبقي سلوكها وتخصيصها.
+    await android.deleteNotificationChannel(channelId: _legacyDndChannelId);
     await android.createNotificationChannel(
       const AndroidNotificationChannel(
         adhanDndChannelId,
