@@ -1,0 +1,66 @@
+name: Check only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.35.7
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      # المشروع مكتوب يدوياً بلا Flutter SDK محلياً، فلا يوجد gradlew جاهز.
+      # نولّد هيكل أندرويد مؤقتاً ونأخذ منه الـ wrapper والأيقونة فقط،
+      # دون المساس بـ android/app/build.gradle أو كود Dart.
+      - name: Generate Gradle wrapper and launcher icon if missing
+        run: |
+          if [ ! -f android/gradlew ]; then
+            flutter create --platforms=android --org com.arafat --project-name rafiq /tmp/rafiq-gen
+            cp -r /tmp/rafiq-gen/android/gradle android/
+            cp /tmp/rafiq-gen/android/gradlew /tmp/rafiq-gen/android/gradlew.bat android/
+            chmod +x android/gradlew
+            # لا نأخذ إصدار Gradle الافتراضي من Flutter (8.12) لأنه أقل
+            # من حد AGP 8.11.1 الأدنى (8.13) — نثبّت 8.14 صراحة.
+            sed -i 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
+            cat android/gradle/wrapper/gradle-wrapper.properties
+            if [ ! -d android/app/src/main/res/mipmap-hdpi ]; then
+              cp -r /tmp/rafiq-gen/android/app/src/main/res/mipmap-* android/app/src/main/res/
+            fi
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        # تحذيرات deprecated_member_use الحالية معلوماتية (مكتبة
+        # material المدمجة مهجورة لصالح حزمة material_ui، والهجرة
+        # إليها مرحلة مستقلة لاحقة لأنها تمس أنواع google_fonts).
+        # لا تفشل الخطوة على infos/warnings، لكن الأخطاء الحقيقية
+        # (errors) ما زالت توقف البناء.
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Compile Kotlin only
+        run: cd android && ./gradlew :app:compileReleaseKotlin --stacktrace
