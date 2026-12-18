@@ -257,7 +257,10 @@ class NotificationService {
   /// مزامنة خطة جديدة بأمان (E2): جدولة الجديد، تحقق فعلي من
   /// المعلقة، ثم إلغاء الزائد فقط — لا إلغاء كلٍّ قبل الجدولة أبداً.
   /// [scheduled] عدد المستهدفات المثبتة في النظام بعد التحقق.
-  Future<({int scheduled, bool exact})> schedulePlan(
+  /// E7: حالة اكتمال E2 وعدد الناقص يُمرَّران للواجهة بدل إسقاطهما،
+  /// فالفشل الجزئي لا يُعرض نجاحاً. أي حالة غير complete ناقصة بصدق.
+  Future<({int scheduled, bool exact, bool incomplete, int missingCount})>
+  schedulePlan(
     List<PlannedNotification> plan, {
     required bool bypassDoNotDisturb,
   }) async {
@@ -266,7 +269,12 @@ class NotificationService {
       plan,
       bypassDoNotDisturb: bypassDoNotDisturb,
     );
-    return (scheduled: outcome.scheduled, exact: outcome.exact);
+    return (
+      scheduled: outcome.scheduled,
+      exact: outcome.exact,
+      incomplete: outcome.status != NotificationSyncStatus.complete,
+      missingCount: outcome.missingIds.length,
+    );
   }
 
   /// إلغاء مجدولنا كله عبر المحرك نفسه (خطة فارغة) حتى لا يسبق
