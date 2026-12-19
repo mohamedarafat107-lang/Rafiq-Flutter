@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/colors.dart';
+import '../../core/audio/bead_sound.dart';
 import '../../app/theme/typography.dart';
 import 'tasbeeh_models.dart';
 import 'tasbeeh_providers.dart';
@@ -12,9 +13,10 @@ import 'tasbeeh_providers.dart';
 /// ذكر مخصص)، أهداف 33/100/1000/مخصص، سجل يومي وأسبوعي،
 /// اهتزاز وصوت اختياريان محفوظان، وتصفير بتأكيد.
 ///
-/// الاهتزاز والصوت بمدمجات Flutter (`HapticFeedback` و`SystemSound`)
-/// دون مكتبات: تكفي لنقرة عدّ وتنبيه إكمال هدف، ولا تضيف حجماً
-/// ولا أذونات. صوت مخصص (نغمة سبحة) مؤجل لمرحلة الصوتيات.
+/// الاهتزاز بمدمج Flutter، والصوت حبة مسبحة أصلية خفيفة عبر
+/// `BeadSound` (البناء ب): نقرة نظام `SystemSound` لم تكن تُسمع على
+/// سامسونج إن أُقفلت أصوات اللمس. لا مكتبة ولا إذن، واختياري يحترم
+/// الصامت والاهتزاز.
 class TasbeehScreen extends ConsumerWidget {
   const TasbeehScreen({super.key});
 
@@ -125,9 +127,13 @@ class TasbeehScreen extends ConsumerWidget {
       }
     }
     if (state.soundEnabled) {
-      SystemSound.play(
-        reachedGoal ? SystemSoundType.alert : SystemSoundType.click,
-      );
+      // حبة هادئة لكل عدّة، وحبتان عند الهدف؛ الجانب الأصلي يرفض
+      // الصامت والاهتزاز، وفشل الصوت لا يعطّل العدّ.
+      if (reachedGoal) {
+        BeadSound.playGoal();
+      } else {
+        BeadSound.playBead();
+      }
     }
     if (reachedGoal) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -585,7 +591,7 @@ class _SettingsCard extends StatelessWidget {
             secondary:
                 const Icon(Icons.volume_up_outlined, color: RafiqColors.gold),
             title: const Text('صوت عند العدّ'),
-            subtitle: const Text('نقرة صوت النظام، وتنبيه عند إكمال الهدف'),
+            subtitle: const Text('صوت حبة مسبحة هادئ، ويصمت في وضع الصامت'),
             value: state.soundEnabled,
             onChanged: notifier.setSound,
           ),
