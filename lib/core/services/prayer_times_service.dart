@@ -34,7 +34,96 @@ class PrayerTimesService {
 
   static const String _cachePrefix = 'prayer_month_v1_';
 
+  /// E4: طلبات شهر جارية بمفتاح تخزينها. الرئيسية وتقويم الشهر
+  /// يطلبان الشهر نفسه معاً، والتحديث الخلفي قد يصادفهما؛ طلب واحد
+  /// يخدم الجميع بدل طلبين (أو 62 طلباً في بديل E5 اليومي).
+  final Map<String, Future<PrayerDaysData>> _inFlightMonths = {};
+
+  List<({int year, int month})> _monthsBetween(DateTime from, DateTime to) {
+    final months = <({int year, int month})>[];
+    var cursor = DateTime(from.year, from.month);
+    while (!cursor.isAfter(DateTime(to.year, to.month))) {
+      months.add((year: cursor.year, month: cursor.month));
+      cursor = DateTime(cursor.year, cursor.month + 1);
+    }
+    return months;
+  }
+
+  /// E4 — المحفوظ وحده، فوراً وبلا شبكة، إن غطى نافذة اليوم والأفق
+  /// **كاملة** بنفس بصمة الإعدادات، وإلا null فيسلك المستدعي طريق
+  /// الشبكة القائم كما هو. التغطية الكاملة شرط سلامة لا تجميل:
+  /// نافذة ناقصة تُعرض فوراً كانت ستزامن خطة مقصوصة قد تلغي أذاناً
+  /// مجدولاً صالحاً بعدها، قبل أن يصل التحديث الخلفي. كاش لا يغطي
+  /// اليوم (منتهٍ) أو ناقص أو تالف لا يُعرض كحالي ولا يُمسح ولا
+  /// يُكتب فوقه هنا؛ القراءة لا تكتب شيئاً أصلاً.
+  Future<PrayerDaysData?> cachedUpcomingDays(
+    PrayerSettings settings, {
+    int daysCount = scheduleHorizonDays + 1,
+  }) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final end = DateTime(today.year, today.month, today.day + daysCount - 1);
+    final byDate = <DateTime, DayPrayers>{};
+    DateTime? fetchedAt;
+    for (final month in _monthsBetween(today, end)) {
+      final cached = await _readCache(settings, month.year, month.month);
+      if (cached == null) continue;
+      final cachedAt = cached.fetchedAt;
+      if (cachedAt != null &&
+          (fetchedAt == null || cachedAt.isBefore(fetchedAt))) {
+        fetchedAt = cachedAt;
+      }
+      for (final day in cached.days) {
+        final date = DateTime(day.date.year, day.date.month, day.date.day);
+        if (date.isBefore(today) || date.isAfter(end)) continue;
+        // يوم مكرر أو ناقص الصلوات: كاش لا يُوثق به للعرض الفوري،
+        // فيُترك لطريق الشبكة (وفشلها يرجع به كما كان قبل E4).
+        if (!_isSoundDay(day) || byDate.containsKey(date)) return null;
+        byDate[date] = day;
+      }
+    }
+    final window = <DayPrayers>[];
+    for (var offset = 0; offset < daysCount; offset++) {
+      // تاريخ لا مدة: 24 ساعة عبر تبديل توقيت صيفي ليست منتصف الليل.
+      final day =
+          byDate[DateTime(today.year, today.month, today.day + offset)];
+      if (day == null) return null;
+      window.add(day);
+    }
+    return PrayerDaysData(
+      days: window,
+      source: PrayerTimesSource.cache,
+      fetchedAt: fetchedAt,
+    );
+  }
+
+  /// E4 — شهر محفوظ فوراً إن كان مكتملاً وسليم الأيام، وإلا null.
+  /// شهر ناقص لا يُعرض فورياً كأنه الشهر، ولا يُمسح: طريق الشبكة
+  /// القائم يحدّثه، وفشلها يرجع به موسوماً كما كان قبل E4.
+  Future<PrayerDaysData?> cachedMonth(
+    PrayerSettings settings,
+    int year,
+    int month,
+  ) async {
+    final cached = await _readCache(settings, year, month);
+    if (cached == null ||
+        !isCompleteMonth(cached.days, year, month) ||
+        !cached.days.every(_isSoundDay)) {
+      return null;
+    }
+    return cached;
+  }
+
+  /// يوم يصلح للعرض الفوري: الصلوات الست كلها، بلا تكرار مفتاح.
+  bool _isSoundDay(DayPrayers day) =>
+      day.prayers.length == PrayerKey.values.length &&
+      day.prayers.map((prayer) => prayer.key).toSet().length ==
+          PrayerKey.values.length;
+
   /// مواقيت اليوم + الأيام القادمة (أفق الجدولة والويدجت).
+  /// E4: هذا طريق التحديث من الشبكة كما كان (بديل E5 وفشله للمحفوظ
+  /// أو التجريبي الموسوم)؛ العرض الفوري من [cachedUpcomingDays]
+  /// وينسّقه المزوّد، فلا تتغير دلالة فشل أو تجريبي هنا.
   Future<PrayerDaysData> fetchUpcomingDays(
     PrayerSettings settings, {
     int daysCount = scheduleHorizonDays + 1,
@@ -43,12 +132,7 @@ class PrayerTimesService {
     final today = DateTime(now.year, now.month, now.day);
     final end = today.add(Duration(days: daysCount - 1));
 
-    final months = <({int year, int month})>{};
-    var cursor = DateTime(today.year, today.month);
-    while (!cursor.isAfter(DateTime(end.year, end.month))) {
-      months.add((year: cursor.year, month: cursor.month));
-      cursor = DateTime(cursor.year, cursor.month + 1);
-    }
+    final months = _monthsBetween(today, end);
 
     final allDays = <DayPrayers>[];
     DateTime? fetchedAt;
@@ -74,16 +158,15 @@ class PrayerTimesService {
     // (عند عبور نهاية الشهر مثلاً) لا يدخل النافذة أبداً، حتى لا يُجدول
     // منه أذان ولا يلغي أذان أيام فعلية موجودة في الشهر الآخر. المصدر
     // يُشتق من الأيام الباقية نفسها لا من ترتيب جلب الشهور.
-    final window =
-        allDays
-            .where(
-              (day) =>
-                  day.source != PrayerTimesSource.demo &&
-                  !day.date.isBefore(today) &&
-                  !day.date.isAfter(end),
-            )
-            .toList()
-          ..sort((a, b) => a.date.compareTo(b.date));
+    final window = allDays
+        .where(
+          (day) =>
+              day.source != PrayerTimesSource.demo &&
+              !day.date.isBefore(today) &&
+              !day.date.isAfter(end),
+        )
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
     final source = window.any((day) => day.source == PrayerTimesSource.cache)
         ? PrayerTimesSource.cache
         : PrayerTimesSource.network;
@@ -125,6 +208,25 @@ class PrayerTimesService {
     PrayerSettings settings,
     int year,
     int month,
+  ) {
+    // E4: نفس الشهر بنفس البصمة جارٍ فعلاً = نفس الوعد، لا طلب ثانٍ.
+    // يُرفع من الخريطة عند انتهائه أياً كانت نتيجته، فطلب لاحق
+    // (تحديث يدوي مثلاً) يجلب من جديد كما كان.
+    final key = _cacheKey(settings, year, month);
+    return _inFlightMonths.putIfAbsent(
+      key,
+      // جسم كتلة لا سهم: remove يرجع الوعد نفسه، وwhenComplete
+      // ينتظر ما يرجع له — سهم هنا تعليق ذاتي لا ينتهي (أمسكه الاختبار).
+      () => _fetchMonth(settings, year, month).whenComplete(() {
+        _inFlightMonths.remove(key);
+      }),
+    );
+  }
+
+  Future<PrayerDaysData> _fetchMonth(
+    PrayerSettings settings,
+    int year,
+    int month,
   ) async {
     final calendar = await _fetchCalendarMonth(settings, year, month);
     var days = calendar.days;
@@ -146,18 +248,20 @@ class PrayerTimesService {
   }
 
   Future<
-    ({List<DayPrayers>? days, PrayerFetchFailure? failure, bool canFallback})
-  >
-  _fetchCalendarMonth(PrayerSettings settings, int year, int month) async {
+          ({
+            List<DayPrayers>? days,
+            PrayerFetchFailure? failure,
+            bool canFallback
+          })>
+      _fetchCalendarMonth(PrayerSettings settings, int year, int month) async {
     try {
       final uri = Uri.https(
         'api.aladhan.com',
         '/v1/calendar/$year/$month',
         aladhanCalendarQuery(settings),
       );
-      final response = await _client
-          .get(uri)
-          .timeout(const Duration(seconds: 15));
+      final response =
+          await _client.get(uri).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) {
         return (
           days: null,
@@ -211,7 +315,7 @@ class PrayerTimesService {
   /// معاملات طلب الشهر ونفس تحليل اليوم. دفعات متزامنة محدودة وموزونة
   /// زمنياً تحت حد المعدل، وشهر ناقص يُرفض كله (انظر isCompleteMonth).
   Future<({List<DayPrayers>? days, PrayerFetchFailure? failure})>
-  _fetchTimingsMonth(PrayerSettings settings, int year, int month) async {
+      _fetchTimingsMonth(PrayerSettings settings, int year, int month) async {
     final dates = datesOfMonth(year, month);
     final days = <DayPrayers>[];
     PrayerFetchFailure? failure;
@@ -252,9 +356,8 @@ class PrayerTimesService {
         '/v1/timings/${aladhanTimingsDate(date)}',
         aladhanCalendarQuery(settings),
       );
-      final response = await _client
-          .get(uri)
-          .timeout(const Duration(seconds: 15));
+      final response =
+          await _client.get(uri).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200) {
         return (day: null, failure: PrayerFetchFailure.serverError);
       }
@@ -285,8 +388,7 @@ class PrayerTimesService {
 
   /// انقطاع/مهلة/خطأ شبكة = لا اتصال؛ غير ذلك خطأ غير متوقع لا ننسبه
   /// لنت المستخدم.
-  PrayerFetchFailure _failureOf(Object error) =>
-      error is SocketException ||
+  PrayerFetchFailure _failureOf(Object error) => error is SocketException ||
           error is TimeoutException ||
           error is http.ClientException
       ? PrayerFetchFailure.noConnection
@@ -367,38 +469,54 @@ class PrayerTimesService {
     }
   }
 
+  /// قراءة كاش شهر كما خُزّن، بلا كتابة وبلا حذف أياً كان حاله:
+  /// غائب أو بصمة مخالفة أو تالف البنية = null والمحفوظ على القرص
+  /// كما هو بتاتاً. صرامة «يصلح للعرض الفوري» في مستدعيي E4 وحدهما؛
+  /// رجوع فشل الشبكة يبقى متسامحاً كما كان قبل E4.
+  Future<PrayerDaysData?> _readCache(
+    PrayerSettings settings,
+    int year,
+    int month,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cacheKey(settings, year, month));
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      // تحقق مزدوج: البصمة داخل المحتوى أيضاً، لا المفتاح فقط.
+      if (decoded['fingerprint'] != settings.timesFingerprint) return null;
+      final days = <DayPrayers>[
+        for (final rawDay in (decoded['days'] as List? ?? const []))
+          DayPrayers.fromJson(
+            Map<String, dynamic>.from(rawDay as Map),
+            source: PrayerTimesSource.cache,
+          ),
+      ]..sort((a, b) => a.date.compareTo(b.date));
+      if (days.isEmpty) return null;
+      return PrayerDaysData(
+        days: days,
+        source: PrayerTimesSource.cache,
+        fetchedAt: DateTime.tryParse('${decoded['fetchedAt']}'),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<PrayerDaysData> _cachedOrDemo(
     PrayerSettings settings,
     int year,
     int month,
     PrayerFetchFailure? failure,
   ) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_cacheKey(settings, year, month));
-      if (raw != null) {
-        final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        // تحقق مزدوج: البصمة داخل المحتوى أيضاً، لا المفتاح فقط.
-        if (decoded['fingerprint'] == settings.timesFingerprint) {
-          final days = <DayPrayers>[
-            for (final rawDay in (decoded['days'] as List? ?? const []))
-              DayPrayers.fromJson(
-                Map<String, dynamic>.from(rawDay as Map),
-                source: PrayerTimesSource.cache,
-              ),
-          ]..sort((a, b) => a.date.compareTo(b.date));
-          if (days.isNotEmpty) {
-            return PrayerDaysData(
-              days: days,
-              source: PrayerTimesSource.cache,
-              fetchedAt: DateTime.tryParse('${decoded['fetchedAt']}'),
-              failure: failure,
-            );
-          }
-        }
-      }
-    } catch (_) {
-      // تخزين تالف: نكمل للتجريبي الموسوم.
+    final cached = await _readCache(settings, year, month);
+    if (cached != null) {
+      return PrayerDaysData(
+        days: cached.days,
+        source: PrayerTimesSource.cache,
+        fetchedAt: cached.fetchedAt,
+        failure: failure,
+      );
     }
     final now = DateTime.now();
     final demoDate = (year == now.year && month == now.month)

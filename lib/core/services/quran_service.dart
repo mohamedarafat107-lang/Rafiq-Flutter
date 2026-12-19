@@ -11,10 +11,13 @@ import '../../shared/models/quran_models.dart';
 /// قائمة السور من /v1/surah ونص الآيات بالرسم العثماني من
 /// /v1/surah/{n}/quran-uthmani. لا يُكتب النص يدوياً ولا يُعدَّل.
 ///
-/// دون إنترنت: تُخزَّن قائمة السور ونص كل سورة تُفتح في
-/// shared_preferences، ويُعرض المخزّن عند غياب الشبكة. النص
-/// الناقص (عدد آيات لا يطابق بيانات السورة) لا يُخزَّن ولا يُعرض
-/// كأنه كامل.
+/// E4 — كاش أولاً: المخزّن الصالح يُعرض فوراً بلا شبكة أصلاً، لا
+/// انتظار مهلة ولا تحديث خلفي. النص العثماني وقائمة السور ثابتان
+/// لا يتقادمان، وإعادة جلبهما كل فتح كانت انتظاراً بلا فائدة
+/// وخطر استبدال سليم محفوظ بردّ سيرفر أحدث لم يُتحقق منه أكثر.
+/// الشبكة لما لم يُخزَّن صالحاً بعد وحده. النص الناقص أو المختل
+/// التسلسل لا يُخزَّن ولا يُعرض كأنه كامل، وكاش تالف لا يُمسح:
+/// يُتجاهل للشبكة، ولا يُكتب فوقه إلا ردّ صالح كامل.
 class QuranService {
   QuranService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -24,8 +27,31 @@ class QuranService {
   static const String _surahsCacheKey = 'quran_surahs_v1';
   static String _surahCacheKey(int n) => 'quran_surah_${n}_uthmani_v1';
 
-  /// قائمة السور الـ114. شبكة أولاً، ثم المخزّن، وإلا استثناء واضح.
+  /// قائمة سور تصلح للعرض والتخزين: 114، أرقامها 1..114 بلا
+  /// تكرار، ولكل سورة عدد آيات موجب. عدد وحده كان يقبل رداً
+  /// مختلاً بنفس العدد (حدّ E10 الأدنى هنا، لا ادعاء إغلاقها).
+  bool _isSoundSurahList(List<SurahInfo> surahs) =>
+      surahs.length == 114 &&
+      surahs.map((surah) => surah.number).toSet().length == 114 &&
+      surahs.every(
+        (surah) =>
+            surah.number >= 1 && surah.number <= 114 && surah.numberOfAyahs > 0,
+      );
+
+  /// نص يصلح للعرض والتخزين: كامل العدد، وآياته 1..ن بالترتيب،
+  /// ولا نص فارغ. لا مساس بحرف من النص نفسه؛ فحص بنية فقط.
+  bool _isSoundSurahText(SurahText text) =>
+      text.isComplete &&
+      [
+        for (var i = 0; i < text.ayahs.length; i++)
+          text.ayahs[i].numberInSurah == i + 1 &&
+              text.ayahs[i].text.trim().isNotEmpty,
+      ].every((sound) => sound);
+
+  /// قائمة السور الـ114. محفوظ صالح فوراً، وإلا شبكة، وإلا استثناء واضح.
   Future<({List<SurahInfo> surahs, bool fromCache})> fetchSurahs() async {
+    final cached = await _cachedSurahs();
+    if (cached != null) return (surahs: cached, fromCache: true);
     try {
       final response = await _client
           .get(Uri.https('api.alquran.cloud', '/v1/surah'))
@@ -33,22 +59,21 @@ class QuranService {
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         final data = body['data'] as List<dynamic>?;
-        if (data != null && data.length == 114) {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_surahsCacheKey, jsonEncode(data));
-          return (
-            surahs: data
-                .map((e) => SurahInfo.fromJson(e as Map<String, dynamic>))
-                .toList(),
-            fromCache: false,
-          );
+        if (data != null) {
+          final surahs = data
+              .map((e) => SurahInfo.fromJson(e as Map<String, dynamic>))
+              .toList();
+          // لا يُخزَّن ولا يُعرض إلا صالح كامل؛ ردّ مختل لا يدهس شيئاً.
+          if (_isSoundSurahList(surahs)) {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_surahsCacheKey, jsonEncode(data));
+            return (surahs: surahs, fromCache: false);
+          }
         }
       }
     } catch (_) {
-      // نكمل للمخزّن.
+      // لا محفوظ صالحاً أصلاً (فُحص أولاً): استثناء واضح.
     }
-    final cached = await _cachedSurahs();
-    if (cached != null) return (surahs: cached, fromCache: true);
     throw const QuranOfflineException(
       'لا يوجد اتصال بالإنترنت، وقائمة السور غير مخزّنة بعد. '
       'اتصل مرة واحدة لتنزيلها ثم ستعمل دون إنترنت.',
@@ -61,17 +86,20 @@ class QuranService {
     if (raw == null) return null;
     try {
       final data = jsonDecode(raw) as List<dynamic>;
-      if (data.length != 114) return null;
-      return data
+      final surahs = data
           .map((e) => SurahInfo.fromJson(e as Map<String, dynamic>))
           .toList();
+      return _isSoundSurahList(surahs) ? surahs : null;
     } catch (_) {
       return null;
     }
   }
 
-  /// نص سورة كامل بالرسم العثماني. شبكة أولاً ثم مخزّن كامل فقط.
+  /// نص سورة كامل بالرسم العثماني. محفوظ صالح فوراً بلا شبكة،
+  /// وإلا شبكة لما لم يُخزَّن بعد وحده.
   Future<SurahText> fetchSurah(SurahInfo info) async {
+    final cached = await _cachedSurah(info);
+    if (cached != null) return cached;
     try {
       final response = await _client
           .get(Uri.https(
@@ -86,7 +114,7 @@ class QuranService {
               .map((e) => Ayah.fromJson(e as Map<String, dynamic>))
               .toList();
           final result = SurahText(info: info, ayahs: ayahs);
-          if (result.isComplete) {
+          if (_isSoundSurahText(result)) {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString(
               _surahCacheKey(info.number),
@@ -97,10 +125,8 @@ class QuranService {
         }
       }
     } catch (_) {
-      // نكمل للمخزّن.
+      // لا محفوظ صالحاً أصلاً (فُحص أولاً): استثناء واضح.
     }
-    final cached = await _cachedSurah(info);
-    if (cached != null) return cached;
     throw QuranOfflineException(
       'لا يوجد اتصال بالإنترنت، وسورة ${info.shortName} غير مخزّنة بعد. '
       'افتحها مرة واحدة مع الاتصال ثم ستعمل دون إنترنت.',
@@ -116,8 +142,8 @@ class QuranService {
       final ayahs =
           data.map((e) => Ayah.fromJson(e as Map<String, dynamic>)).toList();
       final result = SurahText(info: info, ayahs: ayahs, fromCache: true);
-      // لا نعرض نصاً ناقصاً كأنه كامل.
-      return result.isComplete ? result : null;
+      // لا نعرض نصاً ناقصاً أو مختلاً كأنه كامل، ولا نمسحه.
+      return _isSoundSurahText(result) ? result : null;
     } catch (_) {
       return null;
     }
