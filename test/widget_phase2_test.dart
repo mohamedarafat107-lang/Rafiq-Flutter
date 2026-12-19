@@ -54,10 +54,10 @@ void main() {
     expect(widgetHighlightedKey(t, null), isNull);
   });
 
-  test('المضغوط تحت 210dp فقط، والمجهول كامل', () {
+  test('المضغوط تحت 240dp فقط، والمجهول كامل', () {
     expect(widgetUseCompact(160), isTrue);
-    expect(widgetUseCompact(209), isTrue);
-    expect(widgetUseCompact(210), isFalse);
+    expect(widgetUseCompact(239), isTrue);
+    expect(widgetUseCompact(240), isFalse);
     expect(widgetUseCompact(260), isFalse);
     expect(widgetUseCompact(0), isFalse);
     expect(widgetUseCompact(null), isFalse);
@@ -123,6 +123,7 @@ void main() {
       final exists = [
         'android/app/src/main/res/drawable/$name.xml',
         'android/app/src/main/res/drawable-nodpi/$name.png',
+        'android/app/src/main/res/drawable-nodpi/$name.webp',
       ].any((p) => File(p).existsSync());
       expect(exists, isTrue, reason: name);
     }
@@ -131,8 +132,21 @@ void main() {
     ).listSync().whereType<File>()) {
       total += f.lengthSync();
     }
-    // ميزانية النطاق ≤600KB؛ الفعلي أقل بكثير.
-    expect(total, lessThan(600 * 1024));
+    // 2.0.16: أربع صور فوتوغرافية + أيقونات تحت 700KB إجمالاً.
+    expect(total, lessThan(700 * 1024));
+    // الصور الأربع والدائرة الزمردية واللوحة العاجية فعلاً في العقد،
+    // وظل المسجد وتدرّجات 2.0.15 ذهبا.
+    for (final photo in ['dawn', 'day', 'night', 'sunset']) {
+      expect(kt, contains('widget_photo_$photo'));
+    }
+    expect(kt, contains('widget_icon_circle_next'));
+    expect(kt, isNot(contains('widget_bg_')));
+    expect(layout, contains('widget_photo'));
+    expect(layout, contains('widget_panel'));
+    expect(layout, isNot(contains('widget_mosque')));
+    // اسم القادمة وحده كبيراً، و«الصلاة القادمة» وسم منفصل يفرَّغ
+    // في المنتهية/الفجوة فلا قادمة مخمّنة.
+    expect(kt, contains('widget_next_label'));
     // بيانات مرحلة 1 وحالاتها لم تُمس.
     expect(kt, contains('widget_days_v2'));
     expect(kt, contains('افتح رفيق لتحديث المواقيت'));
