@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/colors.dart';
-import '../../app/theme/typography.dart';
 import '../../core/notifications/widget_service.dart';
+import '../../core/utils/day_rollover.dart';
 import '../../shared/models/prayer_time.dart';
+import 'prayer_hero.dart';
 import 'prayer_logic.dart';
 import 'prayer_models.dart';
 import 'prayer_providers.dart';
@@ -22,9 +23,14 @@ class PrayerScreen extends ConsumerStatefulWidget {
   ConsumerState<PrayerScreen> createState() => _PrayerScreenState();
 }
 
-class _PrayerScreenState extends ConsumerState<PrayerScreen> {
+class _PrayerScreenState extends ConsumerState<PrayerScreen>
+    with WidgetsBindingObserver {
   late DateTime _selectedDate;
   late DateTime _visibleMonth;
+
+  /// «اليوم» كما عرفته الشاشة آخر مرة (E12): به يُعرف العبور، وبه
+  /// يُفرَّق بين مختار كان اليوم ومتصفح ليوم آخر عمداً.
+  late DateTime _knownToday;
   Timer? _timer;
   final ValueNotifier<DateTime> _now = ValueNotifier(DateTime.now());
 
@@ -56,11 +62,15 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _selectedDate = DateTime(now.year, now.month, now.day);
+    _knownToday = dateOnly(now);
+    _selectedDate = _knownToday;
     _visibleMonth = DateTime(now.year, now.month);
+    WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted)
-        _now.value = DateTime.now(); // يعيد بناء العدّاد فقط لا الشاشة
+      if (!mounted) return;
+      final current = DateTime.now();
+      _now.value = current; // يعيد بناء العدّاد فقط لا الشاشة
+      _checkDayRollover(current);
     });
     // تحديث صامت لإحداثيات GPS إن تحرك المستخدم (دون طلب إذن مفاجئ).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -69,7 +79,41 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // المؤقّت يقف في الخلفية عادة؛ الاستئناف هو لحظة العبور العملية
+    // على هاتف حقيقي، فيُفحص اليوم هنا أيضاً (E12).
+    if (state == AppLifecycleState.resumed) {
+      final current = DateTime.now();
+      _now.value = current;
+      _checkDayRollover(current);
+    }
+  }
+
+  void _checkDayRollover(DateTime current) {
+    final today = dateOnly(current);
+    if (sameDate(today, _knownToday)) return;
+    final oldSelected = _selectedDate;
+    final newSelected = selectedDateAfterRollover(
+      selected: oldSelected,
+      previousToday: _knownToday,
+      currentToday: today,
+    );
+    setState(() {
+      _knownToday = today;
+      _selectedDate = newSelected;
+      if (visibleMonthFollowsRollover(
+        visibleMonth: _visibleMonth,
+        oldSelected: oldSelected,
+        newSelected: newSelected,
+      )) {
+        _visibleMonth = DateTime(newSelected.year, newSelected.month);
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _now.dispose();
     super.dispose();
@@ -148,14 +192,52 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                   daysAsync.when(
                     loading: () => const _LoadingCard(),
                     error: (_, __) => const _ErrorCard(),
-                    data: (data) => ValueListenableBuilder<DateTime>(
-                      valueListenable: _now,
-                      builder: (_, now, __) => _NextPrayerHero(
-                        data: data,
-                        now: now,
-                        dateLabel: _dateLabel(now),
-                      ),
-                    ),
+                    data: (data) {
+                      // بطل الرئيسية نفسه شكلاً؛ واليوم الفعلي فقط:
+                      // يوم غير مغطى لا تُعرض مواقيت غيره باسمه (E12)
+                      // ولا صورة فترة مخمّنة.
+                      final today = data.dayOf(_knownToday);
+                      if (today == null) {
+                        return const Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text(
+                              'مواقيت اليوم غير متاحة بعد. افتح رفيق '
+                              'متصلاً بالإنترنت مرة واحدة لتحديث المواقيت.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        );
+                      }
+                      return PrayerBoundaryBuilder(
+                        now: _now,
+                        signatureOf: (current) => prayerMoment(
+                          days: data.days,
+                          today: today,
+                          now: current,
+                        ).signature,
+                        builder: (context, snapshot) => PrayerPhotoHero(
+                          data: data,
+                          today: today,
+                          moment: prayerMoment(
+                            days: data.days,
+                            today: today,
+                            now: snapshot,
+                          ),
+                          now: _now,
+                          subtitle: today.hijriLabel == null
+                              ? _dateLabel(_knownToday)
+                              : '${today.hijriLabel}  •  ${_dateLabel(_knownToday)}',
+                          notes: [
+                            if (data.source == PrayerTimesSource.demo)
+                              'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)} '
+                                  'ولا توجد مواقيت محفوظة لهذا الموقع بعد، وليست مواقيت فعلية '
+                                  'ولن يُجدول منها أذان. آخر أذان مجدول لم يُلغَ.',
+                            if (cacheFailureNote(data) case final note?) note,
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                   _DayNavigation(
@@ -189,11 +271,20 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                           ),
                         );
                       }
-                      return ValueListenableBuilder<DateTime>(
-                        valueListenable: _now,
-                        builder: (_, now, __) => _DayTimesCard(
+                      // الصفوف تتجدد عند حدّ صلاة فقط لا كل ثانية؛
+                      // ويوم متصفَّح غير اليوم ثابت لا يخطفه مؤقّت.
+                      return PrayerBoundaryBuilder(
+                        now: _now,
+                        signatureOf: (current) => _selectedIsToday
+                            ? prayerMoment(
+                                days: [selected],
+                                today: selected,
+                                now: current,
+                              ).signature
+                            : 'browsed-day',
+                        builder: (_, snapshot) => _DayTimesCard(
                           day: selected,
-                          now: now,
+                          now: snapshot,
                           isToday: _selectedIsToday,
                         ),
                       );
@@ -237,8 +328,8 @@ class _PrayerScreenState extends ConsumerState<PrayerScreen> {
                           trailing: const Icon(Icons.add),
                           onTap: () async {
                             final messenger = ScaffoldMessenger.of(context);
-                            final requested = await PrayerWidgetService.instance
-                                .requestPin();
+                            final requested =
+                                await PrayerWidgetService.instance.requestPin();
                             messenger.showSnackBar(
                               SnackBar(
                                 content: Text(
@@ -289,146 +380,6 @@ class _ErrorCard extends StatelessWidget {
           'تعذر تحميل المواقيت. تحقق من الاتصال وحاول التحديث.',
           textAlign: TextAlign.center,
         ),
-      ),
-    );
-  }
-}
-
-/// بطاقة الصلاة القادمة بعدّاد حي، بهوية رفيق الزمردية والذهبية.
-class _NextPrayerHero extends StatelessWidget {
-  const _NextPrayerHero({
-    required this.data,
-    required this.now,
-    required this.dateLabel,
-  });
-
-  final PrayerDaysData data;
-  final DateTime now;
-  final String dateLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final today = data.todayOrFirst;
-    final next = nextObligatoryPrayer(data.days, now);
-    final remaining = next?.prayer.time.difference(now);
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        gradient: const LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [RafiqColors.emeraldSoft, RafiqColors.emeraldDeep],
-        ),
-        border: Border.all(color: RafiqColors.gold, width: 1.2),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.location_on_outlined,
-                size: 16,
-                color: RafiqColors.goldPale,
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  switch (data.source) {
-                    PrayerTimesSource.network =>
-                      '${today.cityLabel} • مواقيت اليوم',
-                    PrayerTimesSource.cache =>
-                      '${today.cityLabel} • مواقيت محفوظة (${prayerFailureReason(data.failure)})',
-                    PrayerTimesSource.demo =>
-                      '${today.cityLabel} • بيانات تجريبية (${prayerFailureReason(data.failure)})',
-                  },
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: RafiqColors.creamText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            today.hijriLabel == null
-                ? dateLabel
-                : '${today.hijriLabel}  •  $dateLabel',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: RafiqColors.creamText,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (next == null)
-            Text(
-              'افتح رفيق متصلاً بالإنترنت لتحديث المواقيت القادمة',
-              textAlign: TextAlign.center,
-              style: RafiqTypography.amiri(
-                fontSize: 22,
-                color: RafiqColors.goldPale,
-              ),
-            )
-          else ...[
-            Text(
-              next.isTomorrow
-                  ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
-                  : 'الصلاة القادمة: ${next.prayer.name}',
-              style: RafiqTypography.amiri(
-                fontSize: 28,
-                color: RafiqColors.goldPale,
-              ),
-            ),
-            Text(
-              formatClock(next.prayer.time),
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: RafiqColors.creamText,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              formatCountdown(remaining ?? Duration.zero),
-              style: const TextStyle(
-                fontSize: 46,
-                fontWeight: FontWeight.w700,
-                color: RafiqColors.goldPale,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-            Text(
-              'الوقت المتبقي',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: RafiqColors.creamText,
-              ),
-            ),
-          ],
-          if (data.source == PrayerTimesSource.demo) ...[
-            const SizedBox(height: 10),
-            Text(
-              'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)} '
-              'ولا توجد مواقيت محفوظة لهذا الموقع بعد، وليست مواقيت فعلية '
-              'ولن يُجدول منها أذان. آخر أذان مجدول لم يُلغَ.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: RafiqColors.goldPale,
-              ),
-            ),
-          ],
-          if (data.source == PrayerTimesSource.cache) ...[
-            const SizedBox(height: 10),
-            Text(
-              'مواقيت محفوظة لنفس الموقع والإعدادات، لأن التحديث تعذر '
-              'بسبب ${prayerFailureReason(data.failure)}.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: RafiqColors.creamText,
-              ),
-            ),
-          ],
-        ],
       ),
     );
   }
@@ -543,63 +494,10 @@ class _DayTimesCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             for (final prayer in day.prayers)
-              Container(
-                margin: const EdgeInsets.symmetric(vertical: 3),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  color: prayer.key == nextKey
-                      ? RafiqColors.gold.withValues(alpha: 0.18)
-                      : Colors.transparent,
-                  border: prayer.key == nextKey
-                      ? Border.all(color: RafiqColors.gold)
-                      : null,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          prayerIcon(prayer.key),
-                          size: 20,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          prayer.name,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: prayer.key == nextKey
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        if (prayer.key == nextKey) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            'القادمة',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.secondary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    Text(
-                      formatClock(prayer.time),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: prayer.key == nextKey
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
+              _DayTimeRow(
+                prayer: prayer,
+                isNext: prayer.key == nextKey,
+                past: isToday && !prayer.time.isAfter(now),
               ),
             if (day.isDemo)
               Padding(
@@ -611,6 +509,93 @@ class _DayTimesCard extends StatelessWidget {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// صف موعد في شاشة الصلاة كالمعاينة: القادمة زمردية بشارة ذهبية،
+/// والماضية (اليوم فقط) باهتة، والأيقونات أصول رفيق نفسها.
+class _DayTimeRow extends StatelessWidget {
+  const _DayTimeRow({
+    required this.prayer,
+    required this.isNext,
+    required this.past,
+  });
+
+  final PrayerTime prayer;
+  final bool isNext;
+  final bool past;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nameColor = isNext ? Colors.white : theme.colorScheme.onSurface;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: isNext ? RafiqColors.emerald : Colors.transparent,
+        border: Border.all(
+          color: isNext
+              ? RafiqColors.gold
+              : RafiqColors.gold.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Opacity(
+        opacity: past && !isNext ? 0.55 : 1,
+        child: Row(
+          children: [
+            PrayerKeyIcon(
+              prayerKey: prayer.key,
+              highlighted: isNext,
+              size: 30,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    prayer.name,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: nameColor,
+                      fontWeight: isNext ? FontWeight.w800 : FontWeight.w500,
+                    ),
+                  ),
+                  if (isNext)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: RafiqColors.gold,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'القادمة',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: RafiqColors.emeraldDeep,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              formatClock(prayer.time),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: isNext ? RafiqColors.goldPale : nameColor,
+                fontWeight: isNext ? FontWeight.w800 : FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ],
         ),
       ),
@@ -707,12 +692,10 @@ class _MonthCalendar extends StatelessWidget {
                   visibleMonth.month,
                   dayNumber,
                 );
-                final isSelected =
-                    date.year == selectedDate.year &&
+                final isSelected = date.year == selectedDate.year &&
                     date.month == selectedDate.month &&
                     date.day == selectedDate.day;
-                final isToday =
-                    date.year == now.year &&
+                final isToday = date.year == now.year &&
                     date.month == now.month &&
                     date.day == now.day;
                 final hijriDay = monthData?.dayOf(date)?.hijriDay;
@@ -722,9 +705,8 @@ class _MonthCalendar extends StatelessWidget {
                   child: Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(12),
-                      color: isSelected
-                          ? RafiqColors.emerald
-                          : Colors.transparent,
+                      color:
+                          isSelected ? RafiqColors.emerald : Colors.transparent,
                       border: isToday && !isSelected
                           ? Border.all(color: RafiqColors.gold, width: 1.4)
                           : null,
@@ -736,9 +718,8 @@ class _MonthCalendar extends StatelessWidget {
                           '$dayNumber',
                           style: theme.textTheme.titleSmall?.copyWith(
                             color: isSelected ? Colors.white : null,
-                            fontWeight: isToday
-                                ? FontWeight.w800
-                                : FontWeight.w500,
+                            fontWeight:
+                                isToday ? FontWeight.w800 : FontWeight.w500,
                           ),
                         ),
                         if (hijriDay != null)

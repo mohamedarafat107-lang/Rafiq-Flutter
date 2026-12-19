@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -193,23 +194,88 @@ final prayerSettingsProvider =
   PrayerSettingsNotifier.new,
 );
 
+/// E4 — كاش أولاً ثم تحديث خلفي، بقاعدة واحدة للمواقيت كلها:
+/// محفوظ صالح كامل التغطية يُعرض فوراً بلا انتظار شبكة، والتحديث
+/// القائم نفسه (شبكة، بديل E5 اليومي، فشل للمحفوظ الموسوم) يعمل
+/// خلفه ويحل محله إن رجع ببيانات فعلية. تجريبي لا يُنزّل محفوظاً
+/// صالحاً أبداً، وفشل غير متوقع يُبقي المعروض كما هو، وجيل كل بناء
+/// يُسقط تحديث إعدادات أو تحديثاً يدوياً سبقه بناء أحدث فلا يفوز
+/// قديم. بلا كاش صالح: طريق الشبكة القائم وحده، بمهلاته ووسومه.
+/// البيانات المحدَّثة تصل الإشعارات والويدجت من مراقبة المزامنة
+/// القائمة لهذا المزوّد نفسه — لا مسار أذان جديد ولا لمس لمحركها،
+/// ومزامنة ثانية ببيانات محدَّثة آمنة التكرار بحارس أجيال E2.
+class _CacheFirstPrayer {
+  int _generation = 0;
+
+  Future<PrayerDaysData> run({
+    required Future<PrayerDaysData?> Function() cached,
+    required Future<PrayerDaysData> Function() refresh,
+    required void Function(PrayerDaysData fresh) apply,
+  }) async {
+    final generation = ++_generation;
+    final saved = await cached();
+    if (saved == null) return refresh();
+    unawaited(_refreshBehind(generation, refresh, apply));
+    return saved;
+  }
+
+  Future<void> _refreshBehind(
+    int generation,
+    Future<PrayerDaysData> Function() refresh,
+    void Function(PrayerDaysData fresh) apply,
+  ) async {
+    try {
+      final fresh = await refresh();
+      if (generation != _generation) return;
+      // E5 ممتدة للعرض: فشل تحديث خلفي لا يستبدل محفوظاً صالحاً
+      // معروضاً بتجريبي. محفوظ بسبب فشله الصريح يُقبل، فالوسم
+      // يصير صادقاً («محفوظة، لا اتصال») والبيانات هي نفسها.
+      if (fresh.source == PrayerTimesSource.demo) return;
+      apply(fresh);
+    } catch (_) {
+      // المعروض المحفوظ يبقى؛ لا خطأ يدهس مواقيت صالحة.
+    }
+  }
+}
+
+class PrayerDaysNotifier extends AsyncNotifier<PrayerDaysData> {
+  final _cacheFirst = _CacheFirstPrayer();
+  @override
+  Future<PrayerDaysData> build() async {
+    final settings = await ref.watch(prayerSettingsProvider.future);
+    final service = ref.watch(prayerTimesServiceProvider);
+    return _cacheFirst.run(
+      cached: () => service.cachedUpcomingDays(settings),
+      refresh: () => service.fetchUpcomingDays(settings),
+      apply: (fresh) => state = AsyncData(fresh),
+    );
+  }
+}
+
 /// مواقيت اليوم + 14 يوماً قادماً بإعدادات المستخدم الحالية.
-final prayerDaysProvider = FutureProvider<PrayerDaysData>((ref) async {
-  final settings = await ref.watch(prayerSettingsProvider.future);
-  return ref.watch(prayerTimesServiceProvider).fetchUpcomingDays(settings);
-});
+final prayerDaysProvider =
+    AsyncNotifierProvider<PrayerDaysNotifier, PrayerDaysData>(
+  PrayerDaysNotifier.new,
+);
+
+class PrayerMonthNotifier
+    extends FamilyAsyncNotifier<PrayerDaysData, ({int year, int month})> {
+  final _cacheFirst = _CacheFirstPrayer();
+  @override
+  Future<PrayerDaysData> build(({int year, int month}) month) async {
+    final settings = await ref.watch(prayerSettingsProvider.future);
+    final service = ref.watch(prayerTimesServiceProvider);
+    return _cacheFirst.run(
+      cached: () => service.cachedMonth(settings, month.year, month.month),
+      refresh: () => service.fetchMonth(settings, month.year, month.month),
+      apply: (fresh) => state = AsyncData(fresh),
+    );
+  }
+}
 
 /// مواقيت شهر محدد لتقويم الشهر والتنقل بين الأيام.
-final prayerMonthProvider =
-    FutureProvider.family<PrayerDaysData, ({int year, int month})>((
-  ref,
-  month,
-) async {
-  final settings = await ref.watch(prayerSettingsProvider.future);
-  return ref
-      .watch(prayerTimesServiceProvider)
-      .fetchMonth(settings, month.year, month.month);
-});
+final prayerMonthProvider = AsyncNotifierProvider.family<PrayerMonthNotifier,
+    PrayerDaysData, ({int year, int month})>(PrayerMonthNotifier.new);
 
 /// نتيجة آخر مزامنة إشعارات/ويدجت لعرضها بصدق في الإعدادات.
 class PrayerSyncResult {
