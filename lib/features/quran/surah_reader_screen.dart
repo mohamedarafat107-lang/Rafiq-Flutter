@@ -94,13 +94,13 @@ class _SurahReaderScreenState extends ConsumerState<SurahReaderScreen> {
             tooltip: 'تصغير الخط',
             icon: const Icon(Icons.text_decrease),
             onPressed: () =>
-                ref.read(quranFontSizeProvider.notifier).set(fontSize - 2),
+                ref.read(quranFontSizeProvider.notifier).adjustBy(-2),
           ),
           IconButton(
             tooltip: 'تكبير الخط',
             icon: const Icon(Icons.text_increase),
             onPressed: () =>
-                ref.read(quranFontSizeProvider.notifier).set(fontSize + 2),
+                ref.read(quranFontSizeProvider.notifier).adjustBy(2),
           ),
           IconButton(
             tooltip: isFavorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
@@ -138,10 +138,9 @@ class _SurahReaderScreenState extends ConsumerState<SurahReaderScreen> {
                   itemCount: surah.ayahs.length,
                   itemBuilder: (context, index) {
                     final ayah = surah.ayahs[index];
-                    final key =
-                        _ayahKeys.putIfAbsent(ayah.numberInSurah, GlobalKey.new);
-                    final highlighted =
-                        _highlightedAyah == ayah.numberInSurah;
+                    final key = _ayahKeys.putIfAbsent(
+                        ayah.numberInSurah, GlobalKey.new);
+                    final highlighted = _highlightedAyah == ayah.numberInSurah;
                     return InkWell(
                       key: key,
                       onTap: () => _savePosition(ayah.numberInSurah),
@@ -265,7 +264,8 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 12),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('حاول مرة أخرى')),
+            FilledButton(
+                onPressed: onRetry, child: const Text('حاول مرة أخرى')),
           ],
         ),
       ),
