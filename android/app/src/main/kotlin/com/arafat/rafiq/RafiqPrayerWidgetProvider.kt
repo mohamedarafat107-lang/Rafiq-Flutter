@@ -85,14 +85,15 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         manager: AppWidgetManager,
         appWidgetId: Int
     ): RemoteViews {
-        // مرحلة 2: كامل 4×3، ومضغوط تحت 210dp ارتفاعاً (ويدجت قائمة
-        // أصغر لا تُقصّ). الست ظاهرة في الحالين. مرآة Dart:
+        // 2.0.16: كامل 4×3، ومضغوط تحت 240dp ارتفاعاً (الصورة
+        // والعدّاد الكبير يحتاجان ارتفاعاً؛ ويدجت قائمة أصغر لا
+        // تُقصّ). الست ظاهرة في الحالين. مرآة Dart:
         // widget_design_logic.dart.
         val minHeight = try {
             manager.getAppWidgetOptions(appWidgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
         } catch (_: Exception) { 0 }
-        val compact = minHeight in 1 until 210
+        val compact = minHeight in 1 until 240
         val views = RemoteViews(
             context.packageName,
             if (compact) R.layout.widget_prayer_compact else R.layout.widget_prayer
@@ -108,23 +109,24 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         views.setTextViewText(R.id.widget_hijri, resolved?.hijri ?: "")
         if (resolved == null) {
             // منتهية: رسالة فقط، بلا صلاة أو متبقٍ أو مواقيت سابق.
-            views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_background)
+            views.setImageViewResource(R.id.widget_photo, R.drawable.widget_photo_day)
+            views.setTextViewText(R.id.widget_next_label, "")
             views.setTextViewText(R.id.widget_next_name, "افتح رفيق لتحديث المواقيت")
             views.setTextViewText(R.id.widget_next_time, "")
             views.setViewVisibility(R.id.widget_remaining_box, View.GONE)
             views.setViewVisibility(R.id.widget_six, View.GONE)
             views.setTextViewText(R.id.widget_updated, "رفيق – مواقيت الصلاة")
         } else {
-            views.setInt(
-                R.id.widget_root, "setBackgroundResource",
-                skyDrawable(now, resolved.today)
+            views.setImageViewResource(
+                R.id.widget_photo,
+                photoDrawable(now, resolved.today)
             )
             views.setViewVisibility(R.id.widget_six, View.VISIBLE)
             if (next != null) {
+                views.setTextViewText(R.id.widget_next_label, "الصلاة القادمة")
                 views.setTextViewText(
                     R.id.widget_next_name,
-                    "الصلاة القادمة: ${next.name}" +
-                        if (resolved.nextIsTomorrow) " (غداً)" else ""
+                    next.name + if (resolved.nextIsTomorrow) " (غداً)" else ""
                 )
                 views.setTextViewText(R.id.widget_next_time, next.clock)
                 val (value, label) = formatRemainingParts(next.epochMillis - now)
@@ -134,6 +136,7 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
             } else {
                 // يوم مغطى بلا قادمة متجاورة (فجوة غد): مواقيت اليوم
                 // بلا قادمة مخمّنة، كما أصلحت مرحلة 1.
+                views.setTextViewText(R.id.widget_next_label, "")
                 views.setTextViewText(R.id.widget_next_name, "افتح رفيق لتحديث المواقيت")
                 views.setTextViewText(R.id.widget_next_time, "")
                 views.setViewVisibility(R.id.widget_remaining_box, View.GONE)
@@ -152,15 +155,29 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
                     COL_IDS[i], "setBackgroundResource",
                     if (isNext) R.drawable.widget_chip_next else 0
                 )
+                // القادمة كالمرجع: أيقونة ذهبية فاتحة في دائرة زمردية
+                // داخل بطاقتها الذهبية الفاتحة على اللوحة العاجية.
+                views.setInt(
+                    ICON_IDS[i], "setBackgroundResource",
+                    if (isNext) R.drawable.widget_icon_circle_next else 0
+                )
+                views.setImageViewResource(
+                    ICON_IDS[i],
+                    if (isNext) ICON_NEXT[i] else ICON_NORMAL[i]
+                )
                 views.setTextColor(
                     NAME_IDS[i],
-                    Color.parseColor(if (isNext) "#FFE9A8" else if (passed) "#A9BDB2" else "#F5EED6")
+                    Color.parseColor(
+                        if (isNext) "#063F30" else if (passed) "#A39A84" else "#0B4A3A"
+                    )
                 )
                 views.setTextColor(
                     CLOCK_IDS[i],
-                    Color.parseColor(if (isNext) "#FFE9A8" else if (passed) "#A9BDB2" else "#FFFFFF")
+                    Color.parseColor(
+                        if (isNext) "#063F30" else if (passed) "#A39A84" else "#5A5546"
+                    )
                 )
-                views.setInt(ICON_IDS[i], "setImageAlpha", if (passed && !isNext) 130 else 255)
+                views.setInt(ICON_IDS[i], "setImageAlpha", if (passed && !isNext) 140 else 255)
             }
             views.setTextViewText(
                 R.id.widget_updated,
@@ -187,33 +204,35 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
     }
 
     /**
-     * سماء فترة اليوم بحدود مواقيت اليوم نفسه لا ساعات ثابتة.
-     * الجمعة ذهبية في نهارها فقط؛ فجرها وليلها يبقيان كما هما.
+     * صورة المسجد الفوتوغرافية لفترة اليوم بحدود مواقيت اليوم نفسه
+     * لا ساعات ثابتة: ليل/فجر/نهار/غروب أصلية مولّدة لرفيق. ذهبي
+     * العصر والجمعة في نهارها بصورة الغروب الدافئة؛ فجر الجمعة
+     * وليلها يبقيان فجراً وليلاً.
      */
-    private fun skyDrawable(
+    private fun photoDrawable(
         now: Long,
         today: List<Triple<UpcomingEntry, Boolean, String>>
     ): Int {
         fun epoch(key: String) = today.firstOrNull { it.third == key }?.first?.epochMillis
-        val fajr = epoch("fajr") ?: return R.drawable.widget_background
-        val sunrise = epoch("sunrise") ?: return R.drawable.widget_background
-        val asr = epoch("asr") ?: return R.drawable.widget_background
-        val maghrib = epoch("maghrib") ?: return R.drawable.widget_background
-        val isha = epoch("isha") ?: return R.drawable.widget_background
+        val fajr = epoch("fajr") ?: return R.drawable.widget_photo_day
+        val sunrise = epoch("sunrise") ?: return R.drawable.widget_photo_day
+        val asr = epoch("asr") ?: return R.drawable.widget_photo_day
+        val maghrib = epoch("maghrib") ?: return R.drawable.widget_photo_day
+        val isha = epoch("isha") ?: return R.drawable.widget_photo_day
         return when {
-            now < fajr -> R.drawable.widget_bg_night
-            now < sunrise -> R.drawable.widget_bg_dawn
+            now < fajr -> R.drawable.widget_photo_night
+            now < sunrise -> R.drawable.widget_photo_dawn
             now < maghrib -> {
                 val friday = Calendar.getInstance().apply { timeInMillis = now }
                     .get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
                 when {
-                    friday -> R.drawable.widget_bg_friday
-                    now < asr -> R.drawable.widget_bg_day
-                    else -> R.drawable.widget_bg_golden
+                    friday -> R.drawable.widget_photo_sunset
+                    now < asr -> R.drawable.widget_photo_day
+                    else -> R.drawable.widget_photo_sunset
                 }
             }
-            now < isha -> R.drawable.widget_bg_sunset
-            else -> R.drawable.widget_bg_night
+            now < isha -> R.drawable.widget_photo_sunset
+            else -> R.drawable.widget_photo_night
         }
     }
 
@@ -367,6 +386,16 @@ class RafiqPrayerWidgetProvider : HomeWidgetProvider() {
         private val NAME_IDS = intArrayOf(
             R.id.widget_name_0, R.id.widget_name_1, R.id.widget_name_2,
             R.id.widget_name_3, R.id.widget_name_4, R.id.widget_name_5
+        )
+        private val ICON_NORMAL = intArrayOf(
+            R.drawable.widget_ic_fajr, R.drawable.widget_ic_sunrise,
+            R.drawable.widget_ic_dhuhr, R.drawable.widget_ic_asr,
+            R.drawable.widget_ic_maghrib, R.drawable.widget_ic_isha
+        )
+        private val ICON_NEXT = intArrayOf(
+            R.drawable.widget_ic_fajr_next, R.drawable.widget_ic_sunrise_next,
+            R.drawable.widget_ic_dhuhr_next, R.drawable.widget_ic_asr_next,
+            R.drawable.widget_ic_maghrib_next, R.drawable.widget_ic_isha_next
         )
         private val CLOCK_IDS = intArrayOf(
             R.id.widget_clock_0, R.id.widget_clock_1, R.id.widget_clock_2,
