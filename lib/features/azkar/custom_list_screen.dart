@@ -15,16 +15,34 @@ class CustomListScreen extends ConsumerStatefulWidget {
 }
 
 class _CustomListScreenState extends ConsumerState<CustomListScreen> {
-  late final TextEditingController _nameController;
-  late Set<String> _selected;
+  final TextEditingController _nameController = TextEditingController();
+  Set<String> _selected = {};
   String _query = '';
+  // E6: المحرر لا يُبنى من لقطة قبل التحميل — قائمة فارغة ظاهرياً
+  // تُحفظ فوق قائمة المستخدم عند أول حفظ. ينتظر المحفوظ أو يقول
+  // بصدق إن تحميله فشل دون لمسه.
+  bool _ready = false;
+  bool _loadFailed = false;
 
   @override
   void initState() {
     super.initState();
-    final current = ref.read(azkarCustomListProvider);
-    _nameController = TextEditingController(text: current.name);
-    _selected = {...current.ids};
+    _startEditor();
+  }
+
+  Future<void> _startEditor() async {
+    final loaded = await ref.read(azkarCustomListProvider.notifier).loadReady;
+    if (!mounted) return;
+    setState(() {
+      if (!loaded) {
+        _loadFailed = true;
+        return;
+      }
+      final current = ref.read(azkarCustomListProvider);
+      _nameController.text = current.name;
+      _selected = {...current.ids};
+      _ready = true;
+    });
   }
 
   @override
@@ -68,6 +86,27 @@ class _CustomListScreenState extends ConsumerState<CustomListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_ready) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('قائمتي المخصصة')),
+        body: SafeArea(
+          child: Center(
+            child: _loadFailed
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'تعذّر تحميل قائمتك المحفوظة، فلم نبدأ من قائمة '
+                      'فارغة ولم نلمس بياناتك. أغلق التطبيق وافتحه '
+                      'مجدداً، وإن تكرر ذلك أخبرنا.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
     final theme = Theme.of(context);
     final query = _normalize(_query);
 
@@ -135,7 +174,8 @@ class _CustomListScreenState extends ConsumerState<CustomListScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Padding(
-                              padding: const EdgeInsets.only(top: 16, bottom: 4),
+                              padding:
+                                  const EdgeInsets.only(top: 16, bottom: 4),
                               child: Text(
                                 category.title,
                                 style: theme.textTheme.titleSmall?.copyWith(

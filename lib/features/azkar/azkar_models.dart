@@ -1,6 +1,8 @@
 /// نماذج الأذكار ومنطق جلسة العدّ (المرحلة الرابعة).
 /// منطق الجلسة Dart خالص بلا واجهة حتى يُختبر بسهولة.
 
+import '../../core/utils/tolerant_json.dart';
+
 /// ذكر واحد: نص كامل، عدد تكرار، مصدر ودرجة.
 class DhikrItem {
   const DhikrItem({
@@ -62,15 +64,33 @@ class CompletionRecord {
         'completedAt': completedAt.toIso8601String(),
       };
 
-  factory CompletionRecord.fromJson(Map<String, dynamic> json) {
+  /// سجل محفوظ (E11): قسم بلا معرّف نصي أو تاريخ لا يُقرأ يُسقط
+  /// هذا السجل وحده (null). خصوصاً لا `DateTime.now()` بديلاً عن
+  /// تاريخ تالف: ذلك كان يخترع إكمالاً «اليوم» لم يحدث. عنوان
+  /// تالف يرجع فارغاً، والسليم يمر كما هو بتاتاً.
+  static CompletionRecord? tryFromJson(Object? value) {
+    final json = jsonMap(value);
+    if (json == null) return null;
+    final categoryId = jsonString(json['categoryId']);
+    final completedAt =
+        DateTime.tryParse(jsonString(json['completedAt']) ?? '');
+    if (categoryId == null || categoryId.isEmpty || completedAt == null) {
+      return null;
+    }
     return CompletionRecord(
-      categoryId: json['categoryId'] as String? ?? '',
-      categoryTitle: json['categoryTitle'] as String? ?? '',
-      completedAt:
-          DateTime.tryParse(json['completedAt'] as String? ?? '') ??
-              DateTime.now(),
+      categoryId: categoryId,
+      categoryTitle: jsonString(json['categoryTitle']) ?? '',
+      completedAt: completedAt,
     );
   }
+
+  factory CompletionRecord.fromJson(Map<String, dynamic> json) =>
+      tryFromJson(json) ??
+      CompletionRecord(
+        categoryId: '',
+        categoryTitle: '',
+        completedAt: DateTime.fromMillisecondsSinceEpoch(0),
+      );
 }
 
 /// تقدم محفوظ داخل قسم: موضع الذكر الحالي وما تبقّى من عدّه.
@@ -82,12 +102,22 @@ class AzkarProgress {
 
   Map<String, dynamic> toJson() => {'index': index, 'remaining': remaining};
 
-  factory AzkarProgress.fromJson(Map<String, dynamic> json) {
+  /// تقدم قسم محفوظ (E11): غير الخريطة يُسقط قسمه وحده (null)،
+  /// وموضع سالب/خاطئ النوع يرجع 0 ومتبقٍّ أقل من 1 يرجع 1. الحد
+  /// الأعلى يظل عند بناء الجلسة كما كان (يعرف طول القسم وتكراره)،
+  /// فلا سقف مخترع هنا يمس تقدماً سليماً.
+  static AzkarProgress? tryFromJson(Object? value) {
+    final json = jsonMap(value);
+    if (json == null) return null;
+    final remaining = jsonInt(json['remaining']);
     return AzkarProgress(
-      index: (json['index'] as num?)?.toInt() ?? 0,
-      remaining: (json['remaining'] as num?)?.toInt() ?? 1,
+      index: jsonNonNegativeInt(json['index']),
+      remaining: remaining == null || remaining < 1 ? 1 : remaining,
     );
   }
+
+  factory AzkarProgress.fromJson(Map<String, dynamic> json) =>
+      tryFromJson(json) ?? const AzkarProgress(index: 0, remaining: 1);
 }
 
 /// إعدادات تذكير الصباح والمساء (التفعيل الفعلي مع إشعارات المرحلة 6).
@@ -135,14 +165,17 @@ class AzkarReminderSettings {
         'eveningMinute': eveningMinute,
       };
 
+  /// متسامحة حقلاً حقلاً (E11): ساعة 99 أو دقيقة سالبة أو نوع
+  /// خاطئ ترجع لافتراضي حقلها وحده دون قصّ مخترع (99 ليست 23)،
+  /// وباقي الإعدادات — ومنها تفعيل الطرف الآخر — كما هي بتاتاً.
   factory AzkarReminderSettings.fromJson(Map<String, dynamic> json) {
     return AzkarReminderSettings(
-      morningEnabled: json['morningEnabled'] as bool? ?? false,
-      morningHour: (json['morningHour'] as num?)?.toInt() ?? 6,
-      morningMinute: (json['morningMinute'] as num?)?.toInt() ?? 0,
-      eveningEnabled: json['eveningEnabled'] as bool? ?? false,
-      eveningHour: (json['eveningHour'] as num?)?.toInt() ?? 17,
-      eveningMinute: (json['eveningMinute'] as num?)?.toInt() ?? 0,
+      morningEnabled: jsonBool(json['morningEnabled'], false),
+      morningHour: jsonIntInRange(json['morningHour'], 6, 0, 23),
+      morningMinute: jsonIntInRange(json['morningMinute'], 0, 0, 59),
+      eveningEnabled: jsonBool(json['eveningEnabled'], false),
+      eveningHour: jsonIntInRange(json['eveningHour'], 17, 0, 23),
+      eveningMinute: jsonIntInRange(json['eveningMinute'], 0, 0, 59),
     );
   }
 }

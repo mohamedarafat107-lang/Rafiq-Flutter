@@ -279,9 +279,8 @@ class AzkarScreen extends ConsumerWidget {
                       divisions: 11,
                       activeColor: RafiqColors.emerald,
                       label: fontSize.round().toString(),
-                      onChanged: (value) => ref
-                          .read(azkarFontSizeProvider.notifier)
-                          .set(value),
+                      onChanged: (value) =>
+                          ref.read(azkarFontSizeProvider.notifier).set(value),
                     ),
                   ],
                 ),
@@ -511,16 +510,18 @@ class _RemindersCard extends ConsumerWidget {
           );
     final picked = await showTimePicker(context: context, initialTime: initial);
     if (picked == null) return;
-    final updated = morning
-        ? settings.copyWith(
-            morningHour: picked.hour,
-            morningMinute: picked.minute,
-          )
-        : settings.copyWith(
-            eveningHour: picked.hour,
-            eveningMinute: picked.minute,
-          );
-    await ref.read(azkarRemindersProvider.notifier).update(updated);
+    // على الحالة بعد التحميل، لا لقطة ما قبل منتقي الوقت.
+    await ref.read(azkarRemindersProvider.notifier).update(
+          (current) => morning
+              ? current.copyWith(
+                  morningHour: picked.hour,
+                  morningMinute: picked.minute,
+                )
+              : current.copyWith(
+                  eveningHour: picked.hour,
+                  eveningMinute: picked.minute,
+                ),
+        );
   }
 
   String _timeLabel(BuildContext context, int hour, int minute) {
@@ -545,7 +546,7 @@ class _RemindersCard extends ConsumerWidget {
             value: settings.morningEnabled,
             activeThumbColor: RafiqColors.emerald,
             onChanged: (value) =>
-                notifier.update(settings.copyWith(morningEnabled: value)),
+                notifier.update((c) => c.copyWith(morningEnabled: value)),
           ),
           if (settings.morningEnabled)
             ListTile(
@@ -571,7 +572,7 @@ class _RemindersCard extends ConsumerWidget {
             value: settings.eveningEnabled,
             activeThumbColor: RafiqColors.emerald,
             onChanged: (value) =>
-                notifier.update(settings.copyWith(eveningEnabled: value)),
+                notifier.update((c) => c.copyWith(eveningEnabled: value)),
           ),
           if (settings.eveningEnabled)
             ListTile(

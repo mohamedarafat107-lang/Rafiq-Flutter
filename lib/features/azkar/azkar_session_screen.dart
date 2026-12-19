@@ -23,19 +23,39 @@ class AzkarSessionScreen extends ConsumerStatefulWidget {
   final List<DhikrItem> items;
 
   @override
-  ConsumerState<AzkarSessionScreen> createState() =>
-      _AzkarSessionScreenState();
+  ConsumerState<AzkarSessionScreen> createState() => _AzkarSessionScreenState();
 }
 
 class _AzkarSessionScreenState extends ConsumerState<AzkarSessionScreen> {
-  late AzkarSession _session;
+  // E6: الجلسة لا توجد قبل وصول التقدم المحفوظ. القراءة القديمة
+  // مرة واحدة في initState كانت تبدأ من الصفر لو فُتح القسم قبل
+  // التحميل، ثم تكتب فوق تقدمه عند أول نقرة.
+  AzkarSession? _sessionOrNull;
+  bool _loadFailed = false;
   bool _recordedCompletion = false;
+
+  /// لا تُلمس إلا بعد بناء الجلسة (البناء نفسه يحرس العرض).
+  AzkarSession get _session => _sessionOrNull!;
 
   @override
   void initState() {
     super.initState();
-    final saved = ref.read(azkarProgressProvider)[widget.sessionId];
-    _session = AzkarSession(widget.items, resume: saved);
+    _startSession();
+  }
+
+  Future<void> _startSession() async {
+    final loaded = await ref.read(azkarProgressProvider.notifier).loadReady;
+    if (!mounted) return;
+    setState(() {
+      if (!loaded) {
+        // فشل تحميل التقدم: لا جلسة من الصفر ولا كتابة فوق محفوظ
+        // لم يُقرأ — رسالة صادقة وبياناته كما هي.
+        _loadFailed = true;
+        return;
+      }
+      final saved = ref.read(azkarProgressProvider)[widget.sessionId];
+      _sessionOrNull = AzkarSession(widget.items, resume: saved);
+    });
   }
 
   void _persistProgress() {
@@ -109,6 +129,27 @@ class _AzkarSessionScreenState extends ConsumerState<AzkarSessionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_sessionOrNull == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.title)),
+        body: SafeArea(
+          child: Center(
+            child: _loadFailed
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'تعذّر تحميل تقدمك المحفوظ في هذا القسم، فلم نبدأ '
+                      'من الصفر ولم نلمس بياناتك. أغلق التطبيق وافتحه '
+                      'مجدداً، وإن تكرر ذلك أخبرنا.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  )
+                : const CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
     final theme = Theme.of(context);
     final fontSize = ref.watch(azkarFontSizeProvider);
     final favorites = ref.watch(azkarFavoritesProvider);
@@ -131,16 +172,14 @@ class _AzkarSessionScreenState extends ConsumerState<AzkarSessionScreen> {
           IconButton(
             tooltip: 'تصغير الخط',
             icon: const Icon(Icons.text_decrease),
-            onPressed: () => ref
-                .read(azkarFontSizeProvider.notifier)
-                .set(fontSize - 2),
+            onPressed: () =>
+                ref.read(azkarFontSizeProvider.notifier).adjustBy(-2),
           ),
           IconButton(
             tooltip: 'تكبير الخط',
             icon: const Icon(Icons.text_increase),
-            onPressed: () => ref
-                .read(azkarFontSizeProvider.notifier)
-                .set(fontSize + 2),
+            onPressed: () =>
+                ref.read(azkarFontSizeProvider.notifier).adjustBy(2),
           ),
         ],
       ),
@@ -312,8 +351,7 @@ class _CounterButton extends StatelessWidget {
                 child: CircularProgressIndicator(
                   value: fraction,
                   strokeWidth: 8,
-                  backgroundColor:
-                      RafiqColors.emerald.withValues(alpha: 0.15),
+                  backgroundColor: RafiqColors.emerald.withValues(alpha: 0.15),
                   valueColor: const AlwaysStoppedAnimation<Color>(
                     RafiqColors.gold,
                   ),
