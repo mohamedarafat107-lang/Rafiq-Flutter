@@ -3,11 +3,21 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/utils/load_gate.dart';
+import '../../core/utils/tolerant_json.dart';
 import 'tasbeeh_models.dart';
 
 /// حالة السبحة المحفوظة محلياً (المرحلة الخامسة) في shared_preferences
 /// بنفس نمط الأذكار: جلسات متعددة مستقلة، جلسة نشطة، سجل يومي،
 /// وإعدادات اهتزاز/صوت. تعمل دون إنترنت وتبقى بعد إغلاق التطبيق.
+///
+/// E6/E11 (بناء أ): `loaded` وحدها لم تكن حارساً كاملاً — الاهتزاز
+/// والاختيار والإضافة قبل التحميل كانت تحفظ جلسات فارغة فوق
+/// المحفوظة، وجذر جلسات تالف كان يصفّر كل شيء عند أول حفظ تالٍ.
+/// الآن بوابة load_gate.dart نفسها: كتابات السبحة متزامنة بطبيعتها
+/// (نقرة عدّ) فتُرفض قبل نجاح التحميل بدل أن تنتظر، والشاشة أصلاً
+/// لا تعرض عدّاداً قبل `loaded`. فشل التحميل يبقي المحفوظ كما هو
+/// ويظهر صادقاً في الشاشة. المفاتيح والصيغ كما هي بتاتاً.
 
 const _sessionsKey = 'tasbeeh_sessions_v1';
 const _activeIdKey = 'tasbeeh_active_id_v1';
@@ -23,6 +33,7 @@ class TasbeehState {
     this.hapticsEnabled = true,
     this.soundEnabled = false,
     this.loaded = false,
+    this.loadFailed = false,
   });
 
   final List<TasbeehSession> sessions;
@@ -31,6 +42,9 @@ class TasbeehState {
   final bool hapticsEnabled;
   final bool soundEnabled;
   final bool loaded;
+
+  /// فشل تحميل المحفوظ: لا جلسات مخترعة ولا كتابة، ورسالة صادقة.
+  final bool loadFailed;
 
   TasbeehSession? get active {
     for (final session in sessions) {
@@ -46,6 +60,7 @@ class TasbeehState {
     bool? hapticsEnabled,
     bool? soundEnabled,
     bool? loaded,
+    bool? loadFailed,
   }) {
     return TasbeehState(
       sessions: sessions ?? this.sessions,
@@ -54,60 +69,66 @@ class TasbeehState {
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       soundEnabled: soundEnabled ?? this.soundEnabled,
       loaded: loaded ?? this.loaded,
+      loadFailed: loadFailed ?? this.loadFailed,
     );
   }
 }
 
-class TasbeehNotifier extends StateNotifier<TasbeehState> {
-  TasbeehNotifier() : super(const TasbeehState()) {
-    _load();
+class TasbeehNotifier extends StateNotifier<TasbeehState> with LoadGatedPrefs {
+  TasbeehNotifier({PrefsLoader prefsLoader = defaultPrefsLoader})
+      : super(const TasbeehState()) {
+    startGatedLoad(prefsLoader, _load);
+    loadReady.then((loaded) {
+      if (!loaded && mounted) {
+        state = state.copyWith(loadFailed: true);
+      }
+    });
   }
 
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<void> _load(SharedPreferences prefs) async {
+    // كل المفاتيح تُقرأ قبل أي حالة: جذر جلسات أو سجل غير مقروء
+    // فشل تحميل كامل، فلا يُحفظ نصف مقروء فوق المحفوظ كله.
     var sessions = <TasbeehSession>[];
-    final rawSessions = prefs.getString(_sessionsKey);
+    final rawSessions = prefsString(prefs, _sessionsKey);
     if (rawSessions != null) {
-      try {
-        final decoded = jsonDecode(rawSessions) as List<dynamic>;
-        sessions = decoded
-            .map((e) => TasbeehSession.fromJson(e as Map<String, dynamic>))
-            .toList();
-      } catch (_) {
-        sessions = [];
+      final decoded = decodeJsonList(rawSessions);
+      sessions = decoded
+          .map(TasbeehSession.tryFromJson)
+          .whereType<TasbeehSession>()
+          .toList();
+      if (decoded.isNotEmpty && sessions.isEmpty) {
+        // جلسات حاضرة ولا واحدة مقروءة: بيانات لا نفهمها، لا
+        // جلسات جاهزة تدهسها عند أول نقرة.
+        throw const FormatException('جلسات سبحة حاضرة بلا جلسة مقروءة');
       }
     }
     if (sessions.isEmpty) {
-      // أول مرة: جلسة واحدة لكل ذكر جاهز بهدف 33.
+      // أول مرة (أو قائمة فارغة لا تحمل شيئاً): جلسة لكل ذكر جاهز.
       sessions = [
         for (final dhikr in presetDhikrs)
           TasbeehSession(id: dhikr.id, dhikrText: dhikr.text),
       ];
     }
     var dailyLog = <String, int>{};
-    final rawLog = prefs.getString(_dailyLogKey);
+    final rawLog = prefsString(prefs, _dailyLogKey);
     if (rawLog != null) {
-      try {
-        final decoded = jsonDecode(rawLog) as Map<String, dynamic>;
-        dailyLog = decoded.map(
-          (key, value) => MapEntry(key, (value as num).toInt()),
-        );
-      } catch (_) {
-        dailyLog = {};
-      }
+      dailyLog = dailyLogFromJson(decodeJsonMap(rawLog));
     }
+    final activeRaw = prefs.get(_activeIdKey);
     state = TasbeehState(
       sessions: sessions,
-      activeId: prefs.getString(_activeIdKey) ?? sessions.first.id,
+      activeId: activeRaw is String ? activeRaw : sessions.first.id,
       dailyLog: pruneDailyLog(dailyLog, DateTime.now()),
-      hapticsEnabled: prefs.getBool(_hapticsKey) ?? true,
-      soundEnabled: prefs.getBool(_soundKey) ?? false,
+      hapticsEnabled: prefsBool(prefs, _hapticsKey, true),
+      soundEnabled: prefsBool(prefs, _soundKey, false),
       loaded: true,
     );
   }
 
   Future<void> _persist() async {
-    final prefs = await SharedPreferences.getInstance();
+    // حارس أخير فوق حارس كل كتابة: لا حفظ أبداً بلا تحميل ناجح.
+    if (!loadSucceeded) return;
+    final prefs = gatedPrefs;
     await prefs.setString(
       _sessionsKey,
       jsonEncode([for (final s in state.sessions) s.toJson()]),
@@ -130,6 +151,7 @@ class TasbeehNotifier extends StateNotifier<TasbeehState> {
 
   /// ضغطة عدّ على الجلسة النشطة. ترجع true إن أكملت هذه الضغطة الهدف.
   bool increment() {
+    if (!loadSucceeded) return false;
     final active = state.active;
     if (active == null) return false;
     final result = incrementSession(active);
@@ -145,12 +167,14 @@ class TasbeehNotifier extends StateNotifier<TasbeehState> {
   }
 
   void selectSession(String id) {
+    if (!loadSucceeded) return;
     state = state.copyWith(activeId: id);
     _persist();
   }
 
   /// إضافة جلسة بذكر مخصص يكتبه المستخدم.
   void addCustomSession(String dhikrText, {int goal = 33}) {
+    if (!loadSucceeded) return;
     final text = dhikrText.trim();
     if (text.isEmpty) return;
     final id = 'custom_${DateTime.now().millisecondsSinceEpoch}';
@@ -166,17 +190,18 @@ class TasbeehNotifier extends StateNotifier<TasbeehState> {
 
   /// حذف جلسة (لا تُحذف آخر جلسة متبقية).
   void deleteSession(String id) {
+    if (!loadSucceeded) return;
     if (state.sessions.length <= 1) return;
     final remaining = state.sessions.where((s) => s.id != id).toList();
     state = state.copyWith(
       sessions: remaining,
-      activeId:
-          state.activeId == id ? remaining.first.id : state.activeId,
+      activeId: state.activeId == id ? remaining.first.id : state.activeId,
     );
     _persist();
   }
 
   void setGoal(int goal) {
+    if (!loadSucceeded) return;
     final active = state.active;
     if (active == null || goal <= 0) return;
     _replaceSession(active.copyWith(goal: goal));
@@ -185,6 +210,7 @@ class TasbeehNotifier extends StateNotifier<TasbeehState> {
 
   /// تصفير عدّاد الجولة الحالية فقط (الإجمالي والسجل اليومي يبقيان).
   void resetCount() {
+    if (!loadSucceeded) return;
     final active = state.active;
     if (active == null) return;
     _replaceSession(active.copyWith(count: 0));
@@ -192,17 +218,18 @@ class TasbeehNotifier extends StateNotifier<TasbeehState> {
   }
 
   void setHaptics(bool enabled) {
+    if (!loadSucceeded) return;
     state = state.copyWith(hapticsEnabled: enabled);
     _persist();
   }
 
   void setSound(bool enabled) {
+    if (!loadSucceeded) return;
     state = state.copyWith(soundEnabled: enabled);
     _persist();
   }
 }
 
-final tasbeehProvider =
-    StateNotifierProvider<TasbeehNotifier, TasbeehState>(
+final tasbeehProvider = StateNotifierProvider<TasbeehNotifier, TasbeehState>(
   (ref) => TasbeehNotifier(),
 );

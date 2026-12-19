@@ -29,70 +29,84 @@ class TasbeehScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('السبحة')),
       body: SafeArea(
-        child: !state.loaded || active == null
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  _SessionChips(
-                    state: state,
-                    onSelect: notifier.selectSession,
-                    onAddCustom: () => _addCustomDialog(context, notifier),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    active.dhikrText,
+        child: state.loadFailed
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'تعذّر تحميل سبحتك المحفوظة، فلم نبدأ من الصفر ولم '
+                    'نلمس بياناتك. أغلق التطبيق وافتحه مجدداً، وإن '
+                    'تكرر ذلك أخبرنا.',
                     textAlign: TextAlign.center,
-                    style: RafiqTypography.amiri(
-                      fontSize: 32,
-                      color: theme.colorScheme.onSurface,
-                    ),
+                    style: theme.textTheme.bodyLarge,
                   ),
-                  const SizedBox(height: 16),
-                  _CounterButton(
-                    session: active,
-                    onTap: () => _onCount(context, state, notifier),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    active.goalReached
-                        ? 'أكملت الهدف ${active.goal} — تقبّل الله. '
-                            'واصل العدّ أو صفّر لبدء جولة جديدة.'
-                        : 'المتبقّي للهدف: ${active.remaining}',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: active.goalReached ? RafiqColors.gold : null,
-                      fontWeight:
-                          active.goalReached ? FontWeight.w700 : null,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  _GoalSelector(
-                    session: active,
-                    onGoal: notifier.setGoal,
-                    onCustomGoal: () => _customGoalDialog(context, notifier),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                ),
+              )
+            : !state.loaded || active == null
+                ? const Center(child: CircularProgressIndicator())
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: active.count == 0
-                            ? null
-                            : () => _confirmReset(context, notifier),
-                        icon: const Icon(Icons.restart_alt),
-                        label: const Text('تصفير العدّاد'),
+                      _SessionChips(
+                        state: state,
+                        onSelect: notifier.selectSession,
+                        onAddCustom: () => _addCustomDialog(context, notifier),
                       ),
+                      const SizedBox(height: 20),
+                      Text(
+                        active.dhikrText,
+                        textAlign: TextAlign.center,
+                        style: RafiqTypography.amiri(
+                          fontSize: 32,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _CounterButton(
+                        session: active,
+                        onTap: () => _onCount(context, state, notifier),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        active.goalReached
+                            ? 'أكملت الهدف ${active.goal} — تقبّل الله. '
+                                'واصل العدّ أو صفّر لبدء جولة جديدة.'
+                            : 'المتبقّي للهدف: ${active.remaining}',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: active.goalReached ? RafiqColors.gold : null,
+                          fontWeight:
+                              active.goalReached ? FontWeight.w700 : null,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      _GoalSelector(
+                        session: active,
+                        onGoal: notifier.setGoal,
+                        onCustomGoal: () =>
+                            _customGoalDialog(context, notifier),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: active.count == 0
+                                ? null
+                                : () => _confirmReset(context, notifier),
+                            icon: const Icon(Icons.restart_alt),
+                            label: const Text('تصفير العدّاد'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      _StatsCard(state: state, now: now),
+                      const SizedBox(height: 12),
+                      _SessionsCard(state: state, notifier: notifier),
+                      const SizedBox(height: 12),
+                      _SettingsCard(state: state, notifier: notifier),
                     ],
                   ),
-                  const SizedBox(height: 20),
-                  _StatsCard(state: state, now: now),
-                  const SizedBox(height: 12),
-                  _SessionsCard(state: state, notifier: notifier),
-                  const SizedBox(height: 12),
-                  _SettingsCard(state: state, notifier: notifier),
-                ],
-              ),
       ),
     );
   }
@@ -177,8 +191,7 @@ class TasbeehScreen extends ConsumerWidget {
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
             child: const Text('إضافة'),
           ),
         ],
@@ -210,8 +223,8 @@ class TasbeehScreen extends ConsumerWidget {
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context)
-                .pop(int.tryParse(controller.text.trim())),
+            onPressed: () =>
+                Navigator.of(context).pop(int.tryParse(controller.text.trim())),
             child: const Text('تعيين'),
           ),
         ],
@@ -257,8 +270,7 @@ class _CounterButton extends StatelessWidget {
                     child: CircularProgressIndicator(
                       value: session.progress,
                       strokeWidth: 10,
-                      backgroundColor:
-                          RafiqColors.gold.withValues(alpha: 0.18),
+                      backgroundColor: RafiqColors.gold.withValues(alpha: 0.18),
                       valueColor: AlwaysStoppedAnimation<Color>(
                         session.goalReached
                             ? RafiqColors.gold
@@ -273,9 +285,7 @@ class _CounterButton extends StatelessWidget {
                         '${session.count}',
                         style: theme.textTheme.displayLarge?.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: session.goalReached
-                              ? RafiqColors.gold
-                              : null,
+                          color: session.goalReached ? RafiqColors.gold : null,
                         ),
                       ),
                       Text(
@@ -285,8 +295,8 @@ class _CounterButton extends StatelessWidget {
                       const SizedBox(height: 6),
                       Icon(
                         Icons.touch_app_outlined,
-                        color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.5),
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.5),
                       ),
                       Text(
                         'اضغط للعدّ',
@@ -407,8 +417,7 @@ class _StatsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final days = last7Days(state.dailyLog, now);
-    final maxTotal =
-        days.map((d) => d.total).fold(0, (a, b) => a > b ? a : b);
+    final maxTotal = days.map((d) => d.total).fold(0, (a, b) => a > b ? a : b);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -443,8 +452,7 @@ class _StatsCard extends StatelessWidget {
                     SizedBox(
                       width: 86,
                       child: Text(
-                        day.date.day == now.day &&
-                                day.date.month == now.month
+                        day.date.day == now.day && day.date.month == now.month
                             ? 'اليوم'
                             : _weekdayNames[day.date.weekday - 1],
                         style: theme.textTheme.bodySmall,

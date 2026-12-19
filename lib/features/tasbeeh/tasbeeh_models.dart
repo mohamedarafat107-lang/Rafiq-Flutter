@@ -6,6 +6,8 @@
 /// - سجل يومي: مجموع كل الضغطات في كل يوم بالتاريخ (yyyy-MM-dd)،
 ///   ومنه يُحسب مجموع اليوم والأسبوع (آخر 7 أيام شاملاً اليوم).
 
+import '../../core/utils/tolerant_json.dart';
+
 /// ذكر جاهز في السبحة.
 class TasbeehDhikr {
   const TasbeehDhikr(this.id, this.text);
@@ -86,16 +88,33 @@ class TasbeehSession {
         'rounds': completedRounds,
       };
 
-  factory TasbeehSession.fromJson(Map<String, dynamic> json) {
+  /// جلسة محفوظة (E11): بلا معرّف أو نص ذكر نصيَّين غير فارغين
+  /// تُسقط وحدها (null) لا كل الجلسات، وعدّ/إجمالي/جولات سالبة
+  /// ترجع صفراً وهدف صفر أو سالب يرجع 33 — الحقل المستحيل وحده.
+  /// بلا حد أعلى لأي عدّ: سبحة سليمة كبيرة تمر كما هي بتاتاً،
+  /// ولا «إصلاح» لعلاقة الإجمالي بالعدّاد لم يطلبه أحد.
+  static TasbeehSession? tryFromJson(Object? value) {
+    final json = jsonMap(value);
+    if (json == null) return null;
+    final id = jsonString(json['id']);
+    final dhikr = jsonString(json['dhikr']);
+    if (id == null || id.isEmpty || dhikr == null || dhikr.isEmpty) {
+      return null;
+    }
+    final goal = jsonInt(json['goal']);
     return TasbeehSession(
-      id: json['id'] as String? ?? 'session',
-      dhikrText: json['dhikr'] as String? ?? 'سبحان الله',
-      count: (json['count'] as num?)?.toInt() ?? 0,
-      goal: (json['goal'] as num?)?.toInt() ?? 33,
-      totalCount: (json['total'] as num?)?.toInt() ?? 0,
-      completedRounds: (json['rounds'] as num?)?.toInt() ?? 0,
+      id: id,
+      dhikrText: dhikr,
+      count: jsonNonNegativeInt(json['count']),
+      goal: goal == null || goal <= 0 ? 33 : goal,
+      totalCount: jsonNonNegativeInt(json['total']),
+      completedRounds: jsonNonNegativeInt(json['rounds']),
     );
   }
+
+  factory TasbeehSession.fromJson(Map<String, dynamic> json) =>
+      tryFromJson(json) ??
+      const TasbeehSession(id: 'session', dhikrText: 'سبحان الله');
 }
 
 /// نتيجة ضغطة عدّ واحدة.
@@ -134,6 +153,23 @@ String dayKey(DateTime date) {
 
 /// سجل يومي: خريطة تاريخ -> مجموع ضغطات اليوم.
 typedef DailyLog = Map<String, int>;
+
+/// سجل يومي محفوظ (E11): يوم بقيمة سالبة أو غير رقمية، أو مفتاح
+/// ليس تاريخاً yyyy-MM-dd صالحاً، يُسقط وحده وباقي الأيام كما هي
+/// بتاتاً. الجذر غير المقروء فشل تحميل عند المستدعي لا سجل فارغ.
+DailyLog dailyLogFromJson(Map<String, dynamic> json) {
+  final log = <String, int>{};
+  for (final entry in json.entries) {
+    final value = jsonInt(entry.value);
+    if (value == null || value < 0) continue;
+    final parsed = DateTime.tryParse(entry.key);
+    // مفتاح سليم الشكل والقيمة معاً: tryParse يقبل ما هو أوسع من
+    // yyyy-MM-dd، فالمطابقة مع dayKey تثبّت الصيغة المحفوظة نفسها.
+    if (parsed == null || dayKey(parsed) != entry.key) continue;
+    log[entry.key] = value;
+  }
+  return log;
+}
 
 DailyLog addToDailyLog(DailyLog log, DateTime when, {int by = 1}) {
   final key = dayKey(when);
