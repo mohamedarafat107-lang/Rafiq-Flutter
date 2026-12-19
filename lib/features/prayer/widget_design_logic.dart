@@ -5,8 +5,9 @@ library;
 
 import 'prayer_models.dart';
 
-/// سماء الويدجت حسب فترة اليوم — بحدود مواقيت اليوم نفسه،
-/// لا بساعات ثابتة مخمّنة.
+/// فترة يوم الويدجت — بحدود مواقيت اليوم نفسه، لا بساعات ثابتة
+/// مخمّنة. الصور أربع (ليل/فجر/نهار/غروب): golden وfriday بصورة
+/// الغروب الدافئة في Kotlin.
 enum WidgetSky { night, dawn, day, golden, sunset, friday }
 
 /// الجمعة ذهبية دافئة في نهارها (من الشروق للمغرب)؛ فجرها وليلها
@@ -45,8 +46,9 @@ PrayerKey? widgetHighlightedKey(
 }
 
 /// تخطيط مضغوط تحت هذا الارتفاع (dp)؛ الست ظاهرة في الحالين،
-/// والمنكمش منطقة القادمة والمسجد لا المواقيت.
-const widgetCompactBelowDp = 210;
+/// والمنكمش الصورة والعدّاد لا المواقيت. رُفعت من 210 في 2.0.16
+/// لأن الصورة الفوتوغرافية والعدّاد الكبير يحتاجان ارتفاعاً.
+const widgetCompactBelowDp = 240;
 
 bool widgetUseCompact(int? minHeightDp) =>
     minHeightDp != null && minHeightDp > 0 && minHeightDp < widgetCompactBelowDp;
