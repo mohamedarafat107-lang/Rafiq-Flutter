@@ -6,22 +6,73 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/navigation_provider.dart';
 import '../../app/theme/colors.dart';
 import '../../app/theme/typography.dart';
+import '../../core/utils/day_rollover.dart';
 import '../../shared/models/prayer_time.dart';
 import '../prayer/prayer_logic.dart';
 import '../prayer/prayer_providers.dart';
-import '../prayer/prayer_screen.dart' show prayerIcon;
+import '../prayer/prayer_hero.dart';
 import '../settings/settings_screen.dart';
 import '../tasbeeh/tasbeeh_screen.dart';
+import 'azkar_timeline.dart';
 import 'daily_dhikr.dart';
 
-/// الواجهة الرئيسية: ترحيب وتاريخان، بطاقة مواقيت بعدّاد حي وتمييز
-/// الصلاة القادمة، ذكر يومي موثّق، ووصول سريع. المواقيت من نظام
-/// المرحلة السادسة (موقع المستخدم وإعداداته) لا مدينة ثابتة.
-class HomeScreen extends ConsumerWidget {
+/// الواجهة الرئيسية بروح الويدجت: ترحيب وتاريخان، بطل صورة مسجد
+/// تتبدل بحدود مواقيت اليوم وعدّاد حي معزول، الستة في بطاقة واحدة،
+/// أذكار اليوم خطاً زمنياً، ذكر يومي موثّق، ووصول سريع. المواقيت
+/// من نظام المرحلة السادسة (موقع المستخدم وإعداداته) لا مدينة ثابتة.
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
+  /// مؤقّت الثانية الوحيد في الرئيسية (E12): كان في بطاقة المواقيت
+  /// وحدها، فبقي التاريخ وذكر اليوم على أمس عبر منتصف الليل. رُفع
+  /// هنا بلا مؤقّت إضافي: العدّاد يتحدث كل ثانية من [_now]، والشاشة
+  /// لا تُعاد إلا عند تغيّر اليوم فعلاً.
+  Timer? _timer;
+  final ValueNotifier<DateTime> _now = ValueNotifier(DateTime.now());
+  late DateTime _today;
+
+  @override
+  void initState() {
+    super.initState();
+    _today = dateOnly(_now.value);
+    WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      _now.value = DateTime.now();
+      _checkDayRollover();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _now.value = DateTime.now();
+      _checkDayRollover();
+    }
+  }
+
+  void _checkDayRollover() {
+    final today = dateOnly(_now.value);
+    if (sameDate(today, _today)) return;
+    setState(() => _today = today);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _now.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final prayersAsync = ref.watch(prayerDaysProvider);
     return Scaffold(
       appBar: AppBar(
@@ -47,8 +98,11 @@ class HomeScreen extends ConsumerWidget {
                   _FadeSlide(
                     index: 0,
                     child: _WelcomeHeader(
+                      today: _today,
+                      // هجري اليوم الفعلي فقط: يوم غير مغطى بلا هجري
+                      // خير من هجري أمس معروضاً كأنه اليوم.
                       hijriLabel:
-                          prayersAsync.valueOrNull?.todayOrFirst.hijriLabel,
+                          prayersAsync.valueOrNull?.dayOf(_today)?.hijriLabel,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -56,17 +110,32 @@ class HomeScreen extends ConsumerWidget {
                     index: 1,
                     child: prayersAsync.when(
                       loading: () => const _PrayerCardSkeleton(),
-                      error: (_, __) => const _PrayerCardSkeleton(),
-                      data: (data) => _PrayerCard(data: data),
+                      // خطأ صريح لا دوّارة أبدية تَعِد بما لا يأتي.
+                      error: (_, __) => const _PrayerMessageCard(
+                        'تعذر تحميل المواقيت. تحقق من الاتصال وحاول مرة أخرى.',
+                      ),
+                      data: (data) =>
+                          _PrayerSection(data: data, now: _now, today: _today),
                     ),
                   ),
                   const SizedBox(height: 16),
                   _FadeSlide(
                     index: 2,
-                    child: _DhikrCard(dhikr: dhikrOfDay(DateTime.now())),
+                    child: AzkarDayTimeline(
+                      // بلا مواقيت يوم تعمل الأقسام بلا تمييز مخمّن.
+                      today: prayersAsync.valueOrNull?.dayOf(_today),
+                      now: _now,
+                      onAllSections: () =>
+                          ref.read(shellTabProvider.notifier).state = 3,
+                    ),
                   ),
                   const SizedBox(height: 16),
-                  const _FadeSlide(index: 3, child: _QuickAccess()),
+                  _FadeSlide(
+                    index: 3,
+                    child: _DhikrCard(dhikr: dhikrOfDay(_today)),
+                  ),
+                  const SizedBox(height: 16),
+                  const _FadeSlide(index: 4, child: _QuickAccess()),
                 ],
               ),
             ),
@@ -104,8 +173,9 @@ class _FadeSlide extends StatelessWidget {
 }
 
 class _WelcomeHeader extends StatelessWidget {
-  const _WelcomeHeader({this.hijriLabel});
+  const _WelcomeHeader({required this.today, this.hijriLabel});
 
+  final DateTime today;
   final String? hijriLabel;
 
   static const _weekdays = [
@@ -135,7 +205,7 @@ class _WelcomeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = DateTime.now();
+    final now = today;
     final gregorian =
         '${_weekdays[now.weekday - 1]}، ${now.day} ${_months[now.month - 1]} ${now.year}';
     return Column(
@@ -165,52 +235,8 @@ class _PrayerCardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Card(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-    );
-  }
-}
-
-class _PrayerCard extends StatefulWidget {
-  const _PrayerCard({required this.data});
-
-  final PrayerDaysData data;
-
-  @override
-  State<_PrayerCard> createState() => _PrayerCardState();
-}
-
-class _PrayerCardState extends State<_PrayerCard> {
-  Timer? _timer;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final data = widget.data;
-    final day = data.todayOrFirst;
-    final next = nextObligatoryPrayer(data.days, _now);
-    final remaining = next?.prayer.time.difference(_now) ?? Duration.zero;
-
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
+      padding: const EdgeInsets.symmetric(vertical: 52),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(28),
         gradient: const LinearGradient(
@@ -220,148 +246,83 @@ class _PrayerCardState extends State<_PrayerCard> {
         ),
         border: Border.all(color: RafiqColors.gold, width: 1.2),
       ),
-      child: Column(
+      child: const Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.location_on_outlined,
-                size: 16,
-                color: RafiqColors.goldPale,
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  switch (data.source) {
-                    PrayerTimesSource.network =>
-                      '${day.cityLabel} • مواقيت اليوم',
-                    PrayerTimesSource.cache =>
-                      '${day.cityLabel} • مواقيت محفوظة (${prayerFailureReason(data.failure)})',
-                    PrayerTimesSource.demo =>
-                      '${day.cityLabel} • بيانات تجريبية (${prayerFailureReason(data.failure)})',
-                  },
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: RafiqColors.creamText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
+          CircularProgressIndicator(color: RafiqColors.goldPale),
+          SizedBox(height: 14),
           Text(
-            next == null
-                ? 'افتح رفيق متصلاً لتحديث المواقيت'
-                : next.isTomorrow
-                ? 'الصلاة القادمة: ${next.prayer.name} غدًا'
-                : 'الصلاة القادمة: ${next.prayer.name}',
-            style: RafiqTypography.amiri(
-              fontSize: 26,
-              color: RafiqColors.goldPale,
-            ),
+            'جارٍ تحميل المواقيت…',
+            style: TextStyle(color: RafiqColors.creamText),
           ),
-          Text(
-            next == null ? '' : formatClock(next.prayer.time),
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: RafiqColors.creamText,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            formatCountdown(remaining),
-            style: const TextStyle(
-              fontSize: 44,
-              fontWeight: FontWeight.w700,
-              color: RafiqColors.goldPale,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-          Text(
-            'الوقت المتبقي',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: RafiqColors.creamText,
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Divider(color: RafiqColors.gold, height: 1),
-          const SizedBox(height: 8),
-          for (final prayer in day.prayers)
-            _PrayerRow(
-              prayer: prayer,
-              isNext:
-                  next != null &&
-                  !next.isTomorrow &&
-                  prayer.key == next.prayer.key,
-              clock: formatClock(prayer.time),
-            ),
-          if (day.isDemo) ...[
-            const SizedBox(height: 8),
-            Text(
-              'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)}، '
-              'وليست مواقيت فعلية. آخر أذان مجدول لم يُلغَ.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: RafiqColors.goldPale,
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 }
 
-class _PrayerRow extends StatelessWidget {
-  const _PrayerRow({
-    required this.prayer,
-    required this.isNext,
-    required this.clock,
-  });
+class _PrayerMessageCard extends StatelessWidget {
+  const _PrayerMessageCard(this.message);
 
-  final PrayerTime prayer;
-  final bool isNext;
-  final String clock;
+  final String message;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = isNext ? RafiqColors.goldPale : RafiqColors.creamText;
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        color: isNext
-            ? RafiqColors.gold.withValues(alpha: 0.22)
-            : Colors.transparent,
-        border: isNext ? Border.all(color: RafiqColors.gold, width: 1) : null,
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text(message, textAlign: TextAlign.center),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Icon(prayerIcon(prayer.key), size: 18, color: color),
-              const SizedBox(width: 8),
-              Text(
-                prayer.name,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: color,
-                  fontWeight: isNext ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          Text(
-            clock,
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: color,
-              fontWeight: isNext ? FontWeight.w700 : FontWeight.w500,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
+}
+
+/// البطل والستة: يُعاد بناؤهما عند حدّ صلاة/فترة فقط
+/// (PrayerBoundaryBuilder)، والعدّاد وحده كل ثانية داخل البطل.
+class _PrayerSection extends StatelessWidget {
+  const _PrayerSection(
+      {required this.data, required this.now, required this.today});
+
+  final PrayerDaysData data;
+  final ValueNotifier<DateTime> now;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final day = data.dayOf(today);
+    if (day == null) {
+      // اليوم الفعلي غير مغطى: لا مواقيت يوم سابق باسم اليوم (E12)،
+      // ولا صورة فترة مخمّنة لمواقيت لا نعرفها.
+      return const _PrayerMessageCard(
+        'مواقيت اليوم غير متاحة بعد. افتح رفيق متصلاً بالإنترنت '
+        'مرة واحدة لتحديث المواقيت.',
+      );
+    }
+    return PrayerBoundaryBuilder(
+      now: now,
+      signatureOf: (current) =>
+          prayerMoment(days: data.days, today: day, now: current).signature,
+      builder: (context, snapshot) {
+        final moment = prayerMoment(days: data.days, today: day, now: snapshot);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrayerPhotoHero(
+              data: data,
+              today: day,
+              moment: moment,
+              now: now,
+              notes: [
+                if (data.source == PrayerTimesSource.demo)
+                  'هذه بيانات تجريبية بسبب ${prayerFailureReason(data.failure)}، '
+                      'وليست مواقيت فعلية. آخر أذان مجدول لم يُلغَ.',
+                if (cacheFailureNote(data) case final note?) note,
+              ],
             ),
-          ),
-        ],
-      ),
+            const SizedBox(height: 12),
+            SixPrayersCard(today: day, moment: moment),
+          ],
+        );
+      },
     );
   }
 }
@@ -374,7 +335,18 @@ class _DhikrCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    // زمردي في الحالين كما في المعاينة: ذكر اليوم الموثّق بمصدره
+    // ورقمه، بلا نص جديد.
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [RafiqColors.emerald, RafiqColors.emeraldDeep],
+        ),
+        border: Border.all(color: RafiqColors.gold, width: 1),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -382,13 +354,19 @@ class _DhikrCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
+                const Icon(
                   Icons.favorite_outline,
                   size: 18,
-                  color: theme.colorScheme.secondary,
+                  color: RafiqColors.goldPale,
                 ),
                 const SizedBox(width: 6),
-                Text('ذكر اليوم', style: theme.textTheme.titleSmall),
+                Text(
+                  'ذكر اليوم',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: RafiqColors.goldPale,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -397,20 +375,22 @@ class _DhikrCard extends StatelessWidget {
               textAlign: TextAlign.center,
               style: RafiqTypography.amiri(
                 fontSize: 24,
-                color: theme.colorScheme.primary,
+                color: Colors.white,
               ),
             ),
             const SizedBox(height: 8),
             Text(
               dhikr.virtue,
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: RafiqColors.creamText,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               dhikr.source,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                color: RafiqColors.goldPale,
               ),
             ),
           ],
@@ -428,7 +408,7 @@ class _QuickAccess extends ConsumerWidget {
     final items = <({IconData icon, String label, VoidCallback onTap})>[
       (
         icon: Icons.menu_book_outlined,
-        label: 'القرآن الكريم',
+        label: 'القرآن',
         onTap: () => ref.read(shellTabProvider.notifier).state = 2,
       ),
       (
@@ -445,8 +425,8 @@ class _QuickAccess extends ConsumerWidget {
         icon: Icons.radio_button_checked,
         label: 'السبحة',
         onTap: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const TasbeehScreen())),
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const TasbeehScreen())),
       ),
     ];
 
@@ -457,14 +437,20 @@ class _QuickAccess extends ConsumerWidget {
         const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth < 360 ? 2 : 4;
-            return GridView.count(
-              crossAxisCount: columns,
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            // أربعة في صف كالمعاينة ما اتسع العرض والخط؛ ضيق أو
+            // خط كبير ← اثنان، والارتفاع يتبع الخط لا نسبة تقصّه.
+            final columns =
+                constraints.maxWidth >= 300 && scale <= 1.15 ? 4 : 2;
+            return GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: columns == 4 ? 0.92 : 1.5,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: 92 + 26 * (scale - 1).clamp(0, 1.5),
+              ),
               children: [
                 for (final item in items)
                   _QuickCard(
