@@ -68,7 +68,7 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
                         normalizeArabic(s.shortName)
                             .contains(normalizedQuery) ||
                         s.englishName.toLowerCase().contains(normalizedQuery) ||
-                        '${s.number}' == _query.trim())
+                        '${s.number}' == normalizedQuery)
                     .toList();
 
             SurahInfo? byNumber(int n) {
@@ -95,7 +95,7 @@ class _QuranScreenState extends ConsumerState<QuranScreen> {
                         ),
                         Text(
                           result.fromCache
-                              ? '${QuranService.sourceLabel} • من التخزين المحلي — دون إنترنت'
+                              ? '${QuranService.sourceLabel} • من التخزين المحلي'
                               : QuranService.sourceLabel,
                           style: theme.textTheme.bodySmall,
                         ),

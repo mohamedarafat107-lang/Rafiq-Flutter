@@ -237,7 +237,7 @@ class _SurahHeader extends StatelessWidget {
           ),
           if (fromCache)
             const Text(
-              'من التخزين المحلي — دون إنترنت',
+              'من التخزين المحلي',
               style: TextStyle(color: RafiqColors.goldPale, fontSize: 12),
             ),
         ],
