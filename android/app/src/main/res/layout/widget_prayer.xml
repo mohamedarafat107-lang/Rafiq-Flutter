@@ -33,9 +33,9 @@
             android:layout_height="match_parent"
             android:orientation="horizontal"
             android:paddingStart="18dp"
-            android:paddingTop="8dp"
+            android:paddingTop="4dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="4dp">
 
             <!-- عمود النص على الجانب الداكن (يميناً في RTL)؛
                  المسجد في النصف الأيسر من الصورة بلا نص فوقه -->
@@ -64,7 +64,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="1dp"
                     android:gravity="center_vertical" android:orientation="horizontal">
 
                     <TextView
@@ -86,24 +86,24 @@
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:ellipsize="end" android:includeFontPadding="false"
                     android:maxLines="3" android:textColor="#FFFFFF"
-                    android:textSize="27sp" android:textStyle="bold" android:shadowColor="#B3000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
+                    android:textSize="23sp" android:textStyle="bold" android:shadowColor="#B3000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
 
                     <LinearLayout
                         android:id="@+id/widget_remaining_box"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:orientation="vertical"
+                        android:orientation="horizontal"
                         android:gravity="center_vertical">
 
                         <TextView
                             android:id="@+id/widget_remaining"
                             android:layout_width="wrap_content" android:layout_height="wrap_content"
                             android:includeFontPadding="false" android:maxLines="1"
-                            android:textColor="#FFFFFF" android:textSize="38sp" android:shadowColor="#B3000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
+                            android:textColor="#FFFFFF" android:textSize="30sp" android:shadowColor="#B3000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
 
                         <TextView
                             android:id="@+id/widget_remaining_label"
                             android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:layout_marginStart="2dp"
+                            android:layout_marginStart="7dp"
                             android:maxLines="1" android:textColor="#EAD9A8"
                             android:textSize="11sp" android:shadowColor="#B3000000" android:shadowDx="0" android:shadowDy="1" android:shadowRadius="3" />
                     </LinearLayout>
