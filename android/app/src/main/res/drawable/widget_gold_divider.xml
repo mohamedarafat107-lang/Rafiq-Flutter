@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- خط ذهبي رفيع بين الصورة واللوحة العاجية -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="0" android:startColor="#8A6D1F"
+        android:centerColor="#EEC966" android:endColor="#8A6D1F" />
+</shape>
