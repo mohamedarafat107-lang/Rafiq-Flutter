@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- مرحلة 2: الحجم العملي 4×3. الحد الأدنى لا يمنع الأصغر:
+     المزود يختار التخطيط المضغوط تحت 210dp ارتفاعاً، والست
+     ظاهرة في الحالين. ويدجت قائمة لا يتغير حجمها بالتحديث. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
-    android:minHeight="110dp"
+    android:minHeight="140dp"
     android:targetCellWidth="4"
-    android:targetCellHeight="2"
+    android:targetCellHeight="3"
     android:maxResizeWidth="420dp"
-    android:maxResizeHeight="280dp"
+    android:maxResizeHeight="340dp"
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_prayer"
     android:previewLayout="@layout/widget_prayer_preview"
