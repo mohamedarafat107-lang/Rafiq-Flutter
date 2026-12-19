@@ -44,24 +44,6 @@ class AzkarScreen extends ConsumerWidget {
     }
   }
 
-  void _openSession(
-    BuildContext context, {
-    required String sessionId,
-    required String title,
-    required List<DhikrItem> items,
-  }) {
-    if (items.isEmpty) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => AzkarSessionScreen(
-          sessionId: sessionId,
-          title: title,
-          items: items,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -116,7 +98,7 @@ class AzkarScreen extends ConsumerWidget {
                   category: category,
                   inProgress: saved != null,
                   doneToday: doneToday,
-                  onTap: () => _openSession(
+                  onTap: () => openAzkarSession(
                     context,
                     sessionId: category.id,
                     title: category.title,
@@ -144,7 +126,7 @@ class AzkarScreen extends ConsumerWidget {
                   title: Text('أذكاري المفضلة (${favoriteItems.length})'),
                   subtitle: const Text('اقرأها بعدّاد واحد متصل'),
                   trailing: const Icon(Icons.arrow_back_ios, size: 16),
-                  onTap: () => _openSession(
+                  onTap: () => openAzkarSession(
                     context,
                     sessionId: 'favorites',
                     title: 'المفضلة',
@@ -180,7 +162,7 @@ class AzkarScreen extends ConsumerWidget {
                                 builder: (_) => const CustomListScreen(),
                               ),
                             )
-                        : () => _openSession(
+                        : () => openAzkarSession(
                               context,
                               sessionId: 'custom',
                               title: custom.name,

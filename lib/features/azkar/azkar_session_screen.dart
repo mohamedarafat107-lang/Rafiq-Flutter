@@ -7,6 +7,24 @@ import '../../app/theme/typography.dart';
 import 'azkar_models.dart';
 import 'azkar_providers.dart';
 
+/// مساعد فتح جلسة الأذكار الوحيد: تستعمله شاشة الأذكار وخط
+/// أذكار اليوم في الرئيسية معاً — لا نسخ لمنطق جلسة ولا طريق
+/// ثانٍ يتجاوز بوابات تحميل التقدم (E6/E14 داخل الشاشة نفسها).
+void openAzkarSession(
+  BuildContext context, {
+  required String sessionId,
+  required String title,
+  required List<DhikrItem> items,
+}) {
+  if (items.isEmpty) return;
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          AzkarSessionScreen(sessionId: sessionId, title: title, items: items),
+    ),
+  );
+}
+
 /// شاشة قراءة قائمة أذكار: عدّاد تنازلي كبير بالضغط، انتقال تلقائي
 /// للتالي بعد إكمال العدد، تقدم القسم، ومصدر الذكر ظاهر دائماً.
 class AzkarSessionScreen extends ConsumerStatefulWidget {
@@ -77,7 +95,51 @@ class _AzkarSessionScreenState extends ConsumerState<AzkarSessionScreen> {
       case TapResult.finished:
         HapticFeedback.heavyImpact();
         _onFinished();
+      case TapResult.endedIncomplete:
+        HapticFeedback.mediumImpact();
+        _persistProgress();
+        _onEndedIncomplete();
     }
+  }
+
+  /// نهاية بمتخطيات (E14): رسالة صادقة لطيفة بلا ضغط، ولا سجل إكمال
+  /// ولا مسح تقدم — تقدمه الفعلي محفوظ كما هو أياً كان اختياره.
+  Future<void> _onEndedIncomplete() async {
+    final done = _session.completedItems;
+    final total = widget.items.length;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.favorite_outline,
+          color: RafiqColors.gold,
+          size: 48,
+        ),
+        title: const Text('تقبّل الله منك'),
+        content: Text(
+          'أكملت $done من $total في «${widget.title}»، وبقيت أذكار '
+          'لم تكتمل، فلم يُسجَّل القسم مكتملاً. تقدمك محفوظ، وتقدر '
+          'تكمل المتبقي الآن أو في أي وقت.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pop();
+            },
+            child: const Text('إنهاء الآن'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              setState(() => _session.goToFirstIncomplete());
+              _persistProgress();
+            },
+            child: const Text('إكمال المتبقي'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _onFinished() async {
@@ -219,6 +281,16 @@ class _AzkarSessionScreenState extends ConsumerState<AzkarSessionScreen> {
                       ),
                     ),
                   ),
+                  if (_session.skippedBeforeCurrent > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'أذكار لم تكتمل بعد: ${_session.skippedBeforeCurrent}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
