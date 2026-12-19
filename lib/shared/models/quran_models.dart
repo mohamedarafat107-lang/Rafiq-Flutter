@@ -1,6 +1,8 @@
 /// نماذج القرآن الكريم — منفصلة عن الواجهة والخدمة حتى يسهل
 /// إضافة بحث الآيات لاحقاً دون تغيير الشاشات.
 
+import '../../core/utils/tolerant_json.dart';
+
 /// بيانات سورة واحدة كما تأتي من AlQuran Cloud.
 class SurahInfo {
   const SurahInfo({
@@ -108,12 +110,26 @@ class ReadingPosition {
         'ayahNumber': ayahNumber,
       };
 
+  /// قراءة محفوظ متسامحة (E11): رقم سورة خارج 1..114 أو بنوع خاطئ
+  /// يعني موضعاً لا معنى له فيرجع null، وآية تالفة ترجع 1 واسم
+  /// تالف يرجع فارغاً — الحقل وحده، لا رمي يسقط القراءة كلها.
+  /// الموضع السليم يمر كما هو بتاتاً.
+  static ReadingPosition? tryFromJson(Object? value) {
+    final json = jsonMap(value);
+    if (json == null) return null;
+    final surah = jsonInt(json['surahNumber']);
+    if (surah == null || surah < 1 || surah > 114) return null;
+    final ayah = jsonInt(json['ayahNumber']);
+    return ReadingPosition(
+      surahNumber: surah,
+      surahName: jsonString(json['surahName']) ?? '',
+      ayahNumber: ayah == null || ayah < 1 ? 1 : ayah,
+    );
+  }
+
   factory ReadingPosition.fromJson(Map<String, dynamic> json) =>
-      ReadingPosition(
-        surahNumber: json['surahNumber'] as int,
-        surahName: json['surahName'] as String? ?? '',
-        ayahNumber: json['ayahNumber'] as int? ?? 1,
-      );
+      tryFromJson(json) ??
+      const ReadingPosition(surahNumber: 1, surahName: '', ayahNumber: 1);
 }
 
 /// عنصر مفضلة: سورة كاملة (ayahNumber = null) أو موضع آية.
@@ -138,11 +154,24 @@ class QuranFavorite {
         'ayahNumber': ayahNumber,
       };
 
-  factory QuranFavorite.fromJson(Map<String, dynamic> json) => QuranFavorite(
-        surahNumber: json['surahNumber'] as int,
-        surahName: json['surahName'] as String? ?? '',
-        ayahNumber: json['ayahNumber'] as int?,
-      );
+  /// عنصر مفضلة محفوظ (E11): سورة خارج 1..114 أو بنوع خاطئ تُسقط
+  /// هذا العنصر وحده (null) لا المفضلة كلها، وآية تالفة ترجع null
+  /// (سورة كاملة) واسم تالف فارغاً. السليم يمر كما هو بتاتاً.
+  static QuranFavorite? tryFromJson(Object? value) {
+    final json = jsonMap(value);
+    if (json == null) return null;
+    final surah = jsonInt(json['surahNumber']);
+    if (surah == null || surah < 1 || surah > 114) return null;
+    final ayah = jsonInt(json['ayahNumber']);
+    return QuranFavorite(
+      surahNumber: surah,
+      surahName: jsonString(json['surahName']) ?? '',
+      ayahNumber: ayah == null || ayah < 1 ? null : ayah,
+    );
+  }
+
+  factory QuranFavorite.fromJson(Map<String, dynamic> json) =>
+      tryFromJson(json) ?? const QuranFavorite(surahNumber: 1, surahName: '');
 }
 
 /// نتيجة بحث آية — بنية جاهزة لبحث الآيات مستقبلاً.
