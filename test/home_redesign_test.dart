@@ -278,7 +278,7 @@ void main() {
       expect(total, lessThan(400000), reason: '$total بايت');
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('- assets/images/'));
-      expect(pubspec, contains('version: 2.0.18+27'));
+      expect(pubspec, contains('version: 2.0.19+28'));
     });
   });
 
@@ -508,6 +508,72 @@ void main() {
         'sleep',
       );
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'عيب هاتف 20 ديسمبر: خط الأذكار بين الدوائر فقط، '
+        'لا داخل دائرة ولا أيقونة ولا نص', (tester) async {
+      // مقاس A52 تقريباً، وحالة لقطة الهاتف نفسها (ليل، النوم حالية).
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final theme in [RafiqTheme.light(), RafiqTheme.dark()]) {
+        await tester.pumpWidget(
+          harness(
+            AzkarDayTimeline(
+              today: day(saturday),
+              now: ValueNotifier(at(saturday, 22, 0)),
+              onAllSections: () {},
+            ),
+            theme: theme,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        final mode = theme.brightness.name;
+        final circles = [
+          for (final id in azkarTimelineIds)
+            tester.getRect(find.byKey(ValueKey('azkar-node-circle-$id'))),
+        ]..sort((a, b) => a.left.compareTo(b.left));
+        final segments = [
+          for (var i = 0; i < 4; i++)
+            tester.getRect(find.byKey(ValueKey('azkar-timeline-segment-$i'))),
+        ]..sort((a, b) => a.left.compareTo(b.left));
+        expect(circles, hasLength(5), reason: mode);
+        for (var i = 0; i < segments.length; i++) {
+          final segment = segments[i];
+          expect(segment.width, greaterThan(0), reason: '$mode وصلة $i');
+          // بين حافتي جارتيها بالضبط، لا تحت أي دائرة.
+          expect(segment.left, greaterThanOrEqualTo(circles[i].right),
+              reason: '$mode وصلة $i بعد دائرتها');
+          expect(segment.right, lessThanOrEqualTo(circles[i + 1].left),
+              reason: '$mode وصلة $i قبل التالية');
+          expect(segment.center.dy, closeTo(circles[i].center.dy, 0.01),
+              reason: '$mode وصلة $i على مركز الدوائر');
+          for (final circle in circles) {
+            expect(segment.overlaps(circle), isFalse,
+                reason: '$mode وصلة $i لا تلمس دائرة');
+          }
+          for (final id in azkarTimelineIds) {
+            final icon = tester.getRect(find.descendant(
+              of: find.byKey(ValueKey('azkar-node-circle-$id')),
+              matching: find.byType(Icon),
+            ));
+            expect(segment.overlaps(icon), isFalse,
+                reason: '$mode وصلة $i لا تمر بأيقونة $id');
+          }
+          for (final label in const [
+            'الاستيقاظ',
+            'الصباح',
+            'بعد الصلاة',
+            'المساء',
+            'النوم',
+          ]) {
+            expect(segment.overlaps(tester.getRect(find.text(label))), isFalse,
+                reason: '$mode وصلة $i لا تمر بنص $label');
+          }
+        }
+        expect(tester.takeException(), isNull, reason: mode);
+      }
     });
 
     testWidgets('بلا مواقيت: الأقسام تعمل بلا تمييز مخمّن', (tester) async {
