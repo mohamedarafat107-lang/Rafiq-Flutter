@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 2. ذرية كلية: كل حالة وسيطة ممكنة بعد قتل العملية تنتهي عند
 ///    الإقلاع إما للقديم كاملاً أو للجديد كاملاً — لا خليط أبداً.
 /// 3. إغلاق بالقوة أثناء الاسترجاع: قتل محاكى قبل الجورنال، وبعده،
-///    وبعد كل مفتاح من السبعة عشر، وبعد حذف الجورنال، وقتل أثناء
+///    وبعد كل مفتاح من الواحد والعشرين، وبعد حذف الجورنال، وقتل أثناء
 ///    استرجاع الإقلاع نفسه، وفشل كتابة محقون في كل كتابة على حدة.
 /// 4. سلامة بعد النسخ والاسترجاع: بتاتاً ودلالياً (أذكار ومفضلة
 ///    وسجلات وسبحة وإعدادات)، ونسخة ثانية من المسترجَع مطابقة
@@ -44,7 +44,8 @@ void main() {
           },
       };
 
-  // حالتان كاملتان مختلفتان في كل مفتاح من السبعة عشر، حتى يظهر
+  // حالتان كاملتان مختلفتان في كل مفتاح من الواحد والعشرين
+  // (17 قائمة + 4 رمضان)، حتى يظهر
   // أي خليط فوراً. القيم واقعية الصيغة، ومنها حقل done من E14.
   Map<String, Object> stateA() => {
         'prayer_settings_v1': jsonEncode({
@@ -115,6 +116,25 @@ void main() {
             jsonEncode({'2026-12-19': 120, '2026-12-20': 40}),
         'tasbeeh_haptics_v1': false,
         'tasbeeh_sound_v1': true,
+        // رمضان: ضبط رؤية وخانتا ختمة ومؤشرها (21 مفتاحاً الآن).
+        'ramadan_sighting_offset_v1': -1,
+        'ramadan_khatma_record.slot_a': jsonEncode({
+          'schemaVersion': 1,
+          'generation': 2,
+          'data': {
+            'completedJuz': [1, 2, 3],
+            'currentJuz': 4
+          },
+        }),
+        'ramadan_khatma_record.slot_b': jsonEncode({
+          'schemaVersion': 1,
+          'generation': 1,
+          'data': {
+            'completedJuz': [1, 2],
+            'currentJuz': 3
+          },
+        }),
+        'ramadan_khatma_record.pointer': 'a',
       };
 
   Map<String, Object> stateB() => {
@@ -142,6 +162,21 @@ void main() {
         'tasbeeh_daily_log_v1': jsonEncode({'2026-12-20': 1}),
         'tasbeeh_haptics_v1': true,
         'tasbeeh_sound_v1': false,
+        'ramadan_sighting_offset_v1': 1,
+        'ramadan_khatma_record.slot_a': jsonEncode({
+          'schemaVersion': 1,
+          'generation': 1,
+          'data': {'completedJuz': <int>[], 'currentJuz': null},
+        }),
+        'ramadan_khatma_record.slot_b': jsonEncode({
+          'schemaVersion': 1,
+          'generation': 2,
+          'data': {
+            'completedJuz': [30],
+            'currentJuz': 30
+          },
+        }),
+        'ramadan_khatma_record.pointer': 'b',
       };
 
   const deviceOnly = <String, Object>{
@@ -156,6 +191,8 @@ void main() {
         await prefs.setString(key, value);
       case double():
         await prefs.setDouble(key, value);
+      case int():
+        await prefs.setInt(key, value);
       case bool():
         await prefs.setBool(key, value);
       case List<String>():
@@ -183,7 +220,7 @@ void main() {
       final exported =
           exportUserBackup(prefs, now: DateTime.utc(2026, 12, 20, 19));
       expect(device(prefs), before, reason: 'التصدير قراءة فقط');
-      expect(exported.keyCount, 17);
+      expect(exported.keyCount, 21);
 
       // مسح بيانات التطبيق / هاتف جديد: لا شيء من الأصل باقٍ.
       final wiped = await seed({});
@@ -210,10 +247,10 @@ void main() {
 
   group('الشرطان 2 و3: قتل عند كل نقطة، والنهاية كلي أو لا شيء', () {
     test(
-        '[محاكاة] قتل قبل الجورنال وبعده وبعد كل مفتاح من 17 '
+        '[محاكاة] قتل قبل الجورنال وبعده وبعد كل مفتاح من 21 '
         'وقبل حذف الجورنال: الإقلاع يرجع بالقديم كاملاً دائماً', () async {
       // k = عدد مفاتيح النسخة الجديدة التي وصلت القرص قبل القتل.
-      // k=17 هي أخطر نقطة: كل الجديد كُتب والجورنال لم يُحذف بعد،
+      // k=21 هي أخطر نقطة: كل الجديد كُتب والجورنال لم يُحذف بعد،
       // والقاعدة الصادقة أن الاستيراد لم يكتمل فيرجع القديم كاملاً.
       for (var k = 0; k <= userBackupKeys.length; k++) {
         final prefs = await seed({...stateA(), ...deviceOnly});
@@ -268,7 +305,7 @@ void main() {
     });
 
     test(
-        '[محاكاة] فشل كتابة محقون في كل كتابة على حدة (جورنال + 17 + '
+        '[محاكاة] فشل كتابة محقون في كل كتابة على حدة (جورنال + 21 + '
         'حذف الجورنال): النتيجة القديم كاملاً دائماً', () async {
       final source = await seed(stateB());
       final text = exportUserBackup(source).text;

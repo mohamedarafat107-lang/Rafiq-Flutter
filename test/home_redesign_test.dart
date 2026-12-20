@@ -278,7 +278,7 @@ void main() {
       expect(total, lessThan(400000), reason: '$total بايت');
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('- assets/images/'));
-      expect(pubspec, contains('version: 2.0.19+28'));
+      expect(pubspec, contains('version: 2.1.0+29'));
     });
   });
 
