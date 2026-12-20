@@ -11,6 +11,9 @@ import '../../shared/models/prayer_time.dart';
 import '../prayer/prayer_logic.dart';
 import '../prayer/prayer_providers.dart';
 import '../prayer/prayer_hero.dart';
+import '../ramadan/ramadan_logic.dart';
+import '../ramadan/ramadan_providers.dart';
+import '../ramadan/ramadan_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasbeeh/tasbeeh_screen.dart';
 import 'azkar_timeline.dart';
@@ -119,8 +122,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     ),
                   ),
                   const SizedBox(height: 16),
+                  _FadeSlide(index: 2, child: _RamadanEntry(today: _today)),
+                  const SizedBox(height: 16),
                   _FadeSlide(
-                    index: 2,
+                    index: 3,
                     child: AzkarDayTimeline(
                       // بلا مواقيت يوم تعمل الأقسام بلا تمييز مخمّن.
                       today: prayersAsync.valueOrNull?.dayOf(_today),
@@ -131,11 +136,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ),
                   const SizedBox(height: 16),
                   _FadeSlide(
-                    index: 3,
+                    index: 4,
                     child: _DhikrCard(dhikr: dhikrOfDay(_today)),
                   ),
                   const SizedBox(height: 16),
-                  const _FadeSlide(index: 4, child: _QuickAccess()),
+                  const _FadeSlide(index: 5, child: _QuickAccess()),
                 ],
               ),
             ),
@@ -506,6 +511,34 @@ class _QuickCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+/// مدخل رمضان الصريح في الرئيسية: قسم بعنوانه يصل إليه المستخدم
+/// مباشرة، لا بطاقة مدفونة. العدّاد حسابي معلن، والضبط من مزوّده.
+class _RamadanEntry extends ConsumerWidget {
+  const _RamadanEntry({required this.today});
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final offset = ref.watch(ramadanOffsetProvider).valueOrNull ?? 0;
+    final status = ramadanStatus(today, offsetDays: offset);
+    final subtitle = status.phase == RamadanPhase.during
+        ? '${status.ramadanDay} رمضان — الإفطار والختمة والإمساكية'
+        : 'باقي ${status.daysUntilStart} يوماً حسابياً — ليست غرة رسمية';
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: const Icon(Icons.nightlight_round, color: RafiqColors.gold),
+        title: const Text('رمضان'),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () =>
+            Navigator.of(context).pushNamed(RamadanScreen.routeName),
       ),
     );
   }
