@@ -4,9 +4,13 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// نسخة يدوية دنيا من بيانات المستخدم: نص JSON واحد قابل للنسخ
-/// واللصق، بلا واجهة وبلا مكتبات جديدة وبلا مفاتيح تخزين جديدة
-/// لبيانات المستخدم (المفتاح الجديد الوحيد جورنال استيراد داخلي
-/// مؤقت، لا يحمل حالة مستخدم قائمة ولا يُصدَّر أبداً).
+/// واللصق، بلا واجهة وبلا مكتبات جديدة (مفتاحها الداخلي الوحيد
+/// جورنال استيراد مؤقت، لا يحمل حالة مستخدم قائمة ولا يُصدَّر
+/// أبداً). سجلات المستخدم الجديدة تدخل القائمة البيضاء مع حزمتها
+/// نفسها — مفاتيح رمضان الأربعة أحدثها — وحارس المصدر يفشل إن
+/// شُحن مفتاح خارجها صامتاً. نسخة أقدم بلا مفاتيح جديدة تُستورَد
+/// كما هي ولا تمسح الجديد على الجهاز، وجورنال الإصدار السابق
+/// مقبول بمجموعته الكاملة وحدها.
 ///
 /// القواعد الحاكمة:
 /// - قائمة بيضاء مغلقة بمفاتيح بيانات المستخدم القائمة وأنواعها
@@ -55,7 +59,14 @@ const int userBackupVersion = 1;
 /// لم يكتمل، وليس من القائمة البيضاء فلا يُصدَّر ولا يُستورَد.
 const String userBackupJournalKey = 'user_backup_import_journal_v1';
 
-enum _Kind { jsonString, freeString, doubleValue, stringList, boolValue }
+enum _Kind {
+  jsonString,
+  freeString,
+  doubleValue,
+  intValue,
+  stringList,
+  boolValue,
+}
 
 /// القائمة البيضاء بترتيب ثابت (ترتيب التطبيق عند الاستيراد).
 /// النصوص الحرة وحدها azkar_custom_name_v1 وtasbeeh_active_id_v1؛
@@ -78,6 +89,27 @@ const Map<String, _Kind> _whitelist = {
   'tasbeeh_daily_log_v1': _Kind.jsonString,
   'tasbeeh_haptics_v1': _Kind.boolValue,
   'tasbeeh_sound_v1': _Kind.boolValue,
+  // رمضان (حزمة الأساس): ضبط رؤية صحيح، وخانتا سجل الختمة المحمي
+  // نصا JSON بمظروفهما وبصمتهما كما هما، ومؤشره نص حر ('a'/'b').
+  // الخانتان معاً لا النشطة وحدها: النسخة تحمل آخر نسخة صالحة
+  // احتياطية أيضاً، واسترجاعها يعيد المخزن لحالته بتاتاً. معنى
+  // المظروف ونطاقه مسؤولية المخزن المحمي عند القراءة، لا هنا.
+  'ramadan_sighting_offset_v1': _Kind.intValue,
+  'ramadan_khatma_record.slot_a': _Kind.jsonString,
+  'ramadan_khatma_record.slot_b': _Kind.jsonString,
+  'ramadan_khatma_record.pointer': _Kind.freeString,
+};
+
+/// مفاتيح أضافتها حزمة رمضان بعد 2.0.19، لقبول جورنال استيراد
+/// كتبه الإصدار السابق (17 مفتاحاً) دون إضعاف صرامة الجورنال:
+/// المقبول إما القائمة الحالية كاملة وإما سابقتها كاملة، لا أي
+/// مجموعة ناقصة. جورنال قديم لم يلمس مفاتيح لم يعرفها، فاسترجاع
+/// مفاتيحه وحدها هو الصحيح.
+const Set<String> _ramadanKeys = {
+  'ramadan_sighting_offset_v1',
+  'ramadan_khatma_record.slot_a',
+  'ramadan_khatma_record.slot_b',
+  'ramadan_khatma_record.pointer',
 };
 
 /// مفاتيح بيانات المستخدم التي تنقلها النسخة، للعرض أو الفحص.
@@ -99,6 +131,10 @@ const List<String> userBackupKeys = [
   'tasbeeh_daily_log_v1',
   'tasbeeh_haptics_v1',
   'tasbeeh_sound_v1',
+  'ramadan_sighting_offset_v1',
+  'ramadan_khatma_record.slot_a',
+  'ramadan_khatma_record.slot_b',
+  'ramadan_khatma_record.pointer',
 ];
 
 /// مفتاح حاضر على الجهاز لم يُصدَّر، وسبب عربي واضح.
@@ -251,6 +287,10 @@ UserBackupExportResult exportUserBackup(
       if (raw is! double) return (null, 'نوعه على الجهاز ليس عدداً عشرياً');
       if (!raw.isFinite) return (null, 'قيمته على الجهاز غير منتهية');
       return (raw, null);
+    case _Kind.intValue:
+      return raw is int
+          ? (raw, null)
+          : (null, 'نوعه على الجهاز ليس عدداً صحيحاً');
     case _Kind.stringList:
       final list = _asStringList(raw);
       return list != null
@@ -416,6 +456,10 @@ UserBackupInspection inspectUserBackup(String text) {
     case _Kind.doubleValue:
       if (raw is! num || !raw.isFinite) return (null, 'ليست عدداً منتهياً');
       return (raw.toDouble(), null);
+    case _Kind.intValue:
+      // صارم: 1.0 في JSON ليست ما يكتبه التطبيق لضبط أيام،
+      // ونطاق القيمة مسؤولية قارئ الميزة لا الفحص البنيوي.
+      return raw is int ? (raw, null) : (null, 'ليست عدداً صحيحاً');
     case _Kind.stringList:
       final list = _asStringList(raw);
       return list != null ? (list, null) : (null, 'ليست قائمة نصوص');
@@ -495,10 +539,24 @@ Map<String, _Typed>? _decodeJournal(Object? raw) {
   if (decoded['journalVersion'] != 1) return null;
   final rawSnapshot = decoded['snapshot'];
   if (rawSnapshot is! Map<String, dynamic>) return null;
-  if (rawSnapshot.length != _whitelist.length) return null;
+  // القائمة الحالية كاملة، أو سابقتها قبل مفاتيح رمضان كاملة
+  // (جورنال 2.0.19 معلّق عبر تحديث) — لا مجموعة ناقصة أخرى.
+  final keys = rawSnapshot.keys.toSet();
+  final legacy = _whitelist.keys.toSet().difference(_ramadanKeys);
+  final List<String> expected;
+  if (keys.length == _whitelist.length && keys.containsAll(_whitelist.keys)) {
+    expected = _whitelist.keys.toList();
+  } else if (keys.length == legacy.length && keys.containsAll(legacy)) {
+    expected = [
+      for (final key in _whitelist.keys)
+        if (legacy.contains(key)) key,
+    ];
+  } else {
+    return null;
+  }
 
   final snapshot = <String, _Typed>{};
-  for (final key in _whitelist.keys) {
+  for (final key in expected) {
     final item = rawSnapshot[key];
     if (item is! Map<String, dynamic>) return null;
     final type = item['t'];
@@ -661,6 +719,7 @@ Future<UserBackupImportResult> _import(
     final typed = switch (value) {
       String() => _Typed('string', value),
       double() => _Typed('double', value),
+      int() => _Typed('int', value),
       bool() => _Typed('bool', value),
       List<String>() => _Typed('stringList', value),
       _ => const _Typed('absent'), // لا يصل: الفحص طبّع الأنواع.
