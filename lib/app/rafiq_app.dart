@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/ramadan/ramadan_screen.dart';
 import '../features/settings/settings_screen.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -32,6 +33,7 @@ class RafiqApp extends ConsumerWidget {
       home: const RafiqShell(),
       routes: {
         SettingsScreen.routeName: (_) => const SettingsScreen(),
+        RamadanScreen.routeName: (_) => const RamadanScreen(),
       },
     );
   }
