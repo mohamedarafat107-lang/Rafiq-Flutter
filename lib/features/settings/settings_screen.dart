@@ -3,9 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/rafiq_app.dart';
 import '../prayer/prayer_settings_screen.dart';
+import 'backup_card.dart';
 
 /// الإعدادات العامة: المظهر، ومدخل إعدادات المواقيت والأذان والويدجت
-/// (المرحلة السادسة). النسخ الاحتياطي يأتي مع مرحلته.
+/// (المرحلة السادسة)، ونسخة البيانات اليدوية الدنيا (مرحلة د).
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -69,6 +70,8 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
+          const SizedBox(height: 16),
+          const BackupCard(),
         ],
       ),
     );
