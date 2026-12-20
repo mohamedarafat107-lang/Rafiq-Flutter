@@ -25,6 +25,9 @@ const azkarTimelineIds = [
   'sleep'
 ];
 
+/// قطر دائرة العقدة — الخط والدوائر يقرآنه من هنا فلا ينفصلان.
+const _nodeCircle = 50.0;
+
 const _shortLabels = {
   'wake': 'الاستيقاظ',
   'morning': 'الصباح',
@@ -124,18 +127,28 @@ class AzkarDayTimeline extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final nodeWidth = constraints.maxWidth / categories.length;
+                // عيب هاتف 20 ديسمبر 2026: الخط المتواصل خلف العقد
+                // كان يبان في الفاتح داخل الدوائر والأيقونات، لأن
+                // دوائر الفاتح غير الحالية شفافة (ذهبي 0.14) بينما
+                // الداكن معتم فحجبه. العلاج هندسي لا لوني: وصلات
+                // قصيرة بين حواف الدوائر فقط، بفجوة 1dp عن كل حافة،
+                // فلا خط تحت دائرة ولا أيقونة ولا نص في أي وضع.
+                // ضيق لا يسع وصلة ← لا وصلة أصلاً، لا خط مقصوص.
+                final segmentWidth = nodeWidth - _nodeCircle - 2;
                 return Stack(
                   children: [
-                    // خيط اليوم خلف العقد، من مركز الأولى لمركز الأخيرة.
-                    Positioned(
-                      top: 24,
-                      left: nodeWidth / 2,
-                      right: nodeWidth / 2,
-                      child: Container(
-                        height: 1.4,
-                        color: RafiqColors.gold.withValues(alpha: 0.55),
-                      ),
-                    ),
+                    if (segmentWidth > 0)
+                      for (var i = 0; i < categories.length - 1; i++)
+                        Positioned(
+                          top: _nodeCircle / 2 - 0.7,
+                          left: nodeWidth * (i + 0.5) + _nodeCircle / 2 + 1,
+                          width: segmentWidth,
+                          child: Container(
+                            key: ValueKey('azkar-timeline-segment-$i'),
+                            height: 1.4,
+                            color: RafiqColors.gold.withValues(alpha: 0.55),
+                          ),
+                        ),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -219,8 +232,9 @@ class _AzkarNode extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 50,
-              height: 50,
+              key: ValueKey('azkar-node-circle-${category.id}'),
+              width: _nodeCircle,
+              height: _nodeCircle,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
