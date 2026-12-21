@@ -13,21 +13,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # حزمة المصحف والويدجت (تشمل ما قبلها، تحل محلها) بدل رفع 140 ملفاً من المتصفح: تُفك فقط بعد
+      # الحزمة الكبيرة 2.2.0 (تشمل حزمة المصحف وما قبلها، تحل محلها؛ الـzip القديم لا يُطبَّق) بدل رفع 171 ملفاً من المتصفح: تُفك فقط بعد
       # مطابقة بصمتها المثبتة هنا، وترفض أي مسار خارج المشروع أو
       # رابط رمزي أو مفتاح/سر أو تعديل لملفات CI نفسها.
-      - name: Apply verified identity bundle if present
+      - name: Apply verified everything bundle if present
         run: |
-          if [ -f rafiq-mushaf-bundle.zip ]; then
-            echo "85e1ae3f946c7be4bf2852f716f37bd96cd8b2cb22ad8cd5b638b4492a5ef9b3  rafiq-mushaf-bundle.zip" | sha256sum -c -
+          if [ -f rafiq-everything-bundle.zip ]; then
+            echo "3dd39eaea1b14ff9a93cb218961f4318a6fb173730c97fe0cd9580fe3ca88893  rafiq-everything-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
           bad = re.compile(r'(keystore|\.p12$|\.jks$|\.pem$|\.key$|id_rsa|(^|/)\.env|credentials|pubspec\.lock$)', re.I)
-          with zipfile.ZipFile('rafiq-mushaf-bundle.zip') as z:
+          with zipfile.ZipFile('rafiq-everything-bundle.zip') as z:
               infos = z.infolist()
-              if len(infos) != 140:
-                  sys.exit(f'bundle must contain 140 files, got {len(infos)}')
+              if len(infos) != 171:
+                  sys.exit(f'bundle must contain 171 files, got {len(infos)}')
               seen = set()
               for i in infos:
                   n = i.filename
@@ -44,9 +44,9 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('Mushaf bundle applied: 140 verified files')
+          print('Everything bundle applied: 171 verified files')
           PY
-            rm rafiq-mushaf-bundle.zip
+            rm rafiq-everything-bundle.zip
           else
             echo "No bundle zip present - building tree as-is."
           fi
