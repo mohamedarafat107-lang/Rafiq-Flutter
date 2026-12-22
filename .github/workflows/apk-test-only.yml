@@ -13,21 +13,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # حزمة 2.3.0+35 الكبيرة (أسماء في كتاب الله + صوت رفيق + حديث اليوم + تفسير ومساجد وتحديث داخلي وأداء آمن، 528/528؛ تحل محل حزمة 2.2.1 والـzips القديمة لا تُطبَّق) بدل رفع 66 ملفاً من المتصفح: تُفك فقط بعد
+      # حزمة 2.3.0+35 الكبيرة (أسماء في كتاب الله + صوت رفيق + حديث اليوم + تفسير ومساجد وتحديث داخلي وأداء آمن، 528/528؛ تحل محل حزمة 2.2.1 والـzips القديمة لا تُطبَّق) شجرة كاملة لازمة (292 ملفاً: lib/test/android/assets كاملة) بدل رفعها من المتصفح؛ حزمة 66 ملفاً الجزئية فشلت في CI لأن شجرة المستودع أقدم من الحزم السابقة: تُفك فقط بعد
       # مطابقة بصمتها المثبتة هنا، وترفض أي مسار خارج المشروع أو
       # رابط رمزي أو مفتاح/سر أو تعديل لملفات CI نفسها.
       - name: Apply verified 2.3.0 bundle if present
         run: |
           if [ -f rafiq-2.3.0-bundle.zip ]; then
-            echo "7aef69564bb55f292b48b9a9536da7fa5663fb565ff3640da466debe8dc52130  rafiq-2.3.0-bundle.zip" | sha256sum -c -
+            echo "7b6f1c4f58040eda8652634a4f2206cd149a2b719d1a93f763cb85d94b52b2cd  rafiq-2.3.0-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
           bad = re.compile(r'(keystore|\.p12$|\.jks$|\.pem$|\.key$|id_rsa|(^|/)\.env|credentials|pubspec\.lock$)', re.I)
           with zipfile.ZipFile('rafiq-2.3.0-bundle.zip') as z:
               infos = z.infolist()
-              if len(infos) != 66:
-                  sys.exit(f'bundle must contain 66 files, got {len(infos)}')
+              if len(infos) != 292:
+                  sys.exit(f'bundle must contain 292 files, got {len(infos)}')
               seen = set()
               for i in infos:
                   n = i.filename
@@ -44,7 +44,7 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('2.3.0 bundle applied: 66 verified files')
+          print('2.3.0 bundle applied: 292 verified files')
           PY
             rm rafiq-2.3.0-bundle.zip
           else
