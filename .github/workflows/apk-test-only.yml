@@ -13,21 +13,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # حزمة 2.2.1 (الحزمة الكبيرة + إصلاحات مراجعة الأخطاء والأداء 499/499، تشمل ما قبلها وتحل محله؛ الـzips القديمة لا تُطبَّق) بدل رفع 179 ملفاً من المتصفح: تُفك فقط بعد
+      # حزمة 2.3.0+35 الكبيرة (أسماء في كتاب الله + صوت رفيق + حديث اليوم + تفسير ومساجد وتحديث داخلي وأداء آمن، 528/528؛ تحل محل حزمة 2.2.1 والـzips القديمة لا تُطبَّق) بدل رفع 66 ملفاً من المتصفح: تُفك فقط بعد
       # مطابقة بصمتها المثبتة هنا، وترفض أي مسار خارج المشروع أو
       # رابط رمزي أو مفتاح/سر أو تعديل لملفات CI نفسها.
-      - name: Apply verified 2.2.1 bundle if present
+      - name: Apply verified 2.3.0 bundle if present
         run: |
-          if [ -f rafiq-2.2.1-bundle.zip ]; then
-            echo "d072437241350b27739b7e6460ad9892f138f3fa258b21b3ee543f36a0a25c33  rafiq-2.2.1-bundle.zip" | sha256sum -c -
+          if [ -f rafiq-2.3.0-bundle.zip ]; then
+            echo "7aef69564bb55f292b48b9a9536da7fa5663fb565ff3640da466debe8dc52130  rafiq-2.3.0-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
           bad = re.compile(r'(keystore|\.p12$|\.jks$|\.pem$|\.key$|id_rsa|(^|/)\.env|credentials|pubspec\.lock$)', re.I)
-          with zipfile.ZipFile('rafiq-2.2.1-bundle.zip') as z:
+          with zipfile.ZipFile('rafiq-2.3.0-bundle.zip') as z:
               infos = z.infolist()
-              if len(infos) != 179:
-                  sys.exit(f'bundle must contain 179 files, got {len(infos)}')
+              if len(infos) != 66:
+                  sys.exit(f'bundle must contain 66 files, got {len(infos)}')
               seen = set()
               for i in infos:
                   n = i.filename
@@ -44,9 +44,9 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('2.2.1 bundle applied: 179 verified files')
+          print('2.3.0 bundle applied: 66 verified files')
           PY
-            rm rafiq-2.2.1-bundle.zip
+            rm rafiq-2.3.0-bundle.zip
           else
             echo "No bundle zip present - building tree as-is."
           fi
