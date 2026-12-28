@@ -19,7 +19,7 @@ jobs:
       - name: Apply verified 2.7.0 bundle if present
         run: |
           if [ -f rafiq-2.7.0-bundle.zip ]; then
-            echo "3bc69fb2dbe204328171a5ebdea1098132bd0ffa9612aa6603bdc62dea996ee8  rafiq-2.7.0-bundle.zip" | sha256sum -c -
+            echo "849b1d6f3ca457d1943f76a29b7f20ae33dc5268e3d9ad41018e767a3cabcc92  rafiq-2.7.0-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
