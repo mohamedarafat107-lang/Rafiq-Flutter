@@ -44,7 +44,7 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('2.12.0 bundle applied: 585 verified files')
+          print('2.12.0 bundle applied: 588 verified files')
           PY
             rm rafiq-2.12.0-bundle.zip
           else
