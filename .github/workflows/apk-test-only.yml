@@ -19,15 +19,15 @@ jobs:
       - name: Apply verified 2.17.0 bundle if present
         run: |
           if [ -f rafiq-2.17.0-bundle.zip ]; then
-            echo "6c5f9e27647b9922e276c18a9be6bd43b2d6c7ce23349edb5d41f49095f50c50  rafiq-2.17.0-bundle.zip" | sha256sum -c -
+            echo "1fce4038aa3a4481dd4eaa382b138939bb1b983f0bbe38be66d934fbadcf6407  rafiq-2.17.0-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
           bad = re.compile(r'(keystore|\.p12$|\.jks$|\.pem$|\.key$|id_rsa|(^|/)\.env|credentials|pubspec\.lock$)', re.I)
           with zipfile.ZipFile('rafiq-2.17.0-bundle.zip') as z:
               infos = z.infolist()
-              if len(infos) != 638:
-                  sys.exit(f'bundle must contain 638 files, got {len(infos)}')
+              if len(infos) != 629:
+                  sys.exit(f'bundle must contain 629 files, got {len(infos)}')
               seen = set()
               for i in infos:
                   n = i.filename
@@ -44,7 +44,7 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('2.17.0 bundle applied: 638 verified files')
+          print('2.17.0 bundle applied: 629 verified files')
           PY
             rm rafiq-2.17.0-bundle.zip
           else
