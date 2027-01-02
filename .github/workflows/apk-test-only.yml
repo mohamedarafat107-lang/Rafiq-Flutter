@@ -16,18 +16,18 @@ jobs:
       # حزمة 2.3.0+35 الكبيرة (أسماء في كتاب الله + صوت رفيق + حديث اليوم + تفسير ومساجد وتحديث داخلي وأداء آمن، 528/528؛ تحل محل حزمة 2.2.1 والـzips القديمة لا تُطبَّق) شجرة كاملة لازمة (292 ملفاً: lib/test/android/assets كاملة) بدل رفعها من المتصفح؛ حزمة 66 ملفاً الجزئية فشلت في CI لأن شجرة المستودع أقدم من الحزم السابقة: تُفك فقط بعد
       # مطابقة بصمتها المثبتة هنا، وترفض أي مسار خارج المشروع أو
       # رابط رمزي أو مفتاح/سر أو تعديل لملفات CI نفسها.
-      - name: Apply verified 2.13.0 bundle if present
+      - name: Apply verified 2.14.0 bundle if present
         run: |
-          if [ -f rafiq-2.13.0-bundle.zip ]; then
-            echo "23bc759fbf1a34024b1dc1a071814f7fa3e1c672fc1bbb91b390258d62d276e2  rafiq-2.13.0-bundle.zip" | sha256sum -c -
+          if [ -f rafiq-2.14.0-bundle.zip ]; then
+            echo "d9bea7ad4f7ad91c96c036f16a5f79440e1391cd1ccec8a7e34319338bc51bc1  rafiq-2.14.0-bundle.zip" | sha256sum -c -
             python3 - <<'PY'
           import pathlib, re, sys, zipfile
           root = pathlib.Path.cwd().resolve()
           bad = re.compile(r'(keystore|\.p12$|\.jks$|\.pem$|\.key$|id_rsa|(^|/)\.env|credentials|pubspec\.lock$)', re.I)
-          with zipfile.ZipFile('rafiq-2.13.0-bundle.zip') as z:
+          with zipfile.ZipFile('rafiq-2.14.0-bundle.zip') as z:
               infos = z.infolist()
-              if len(infos) != 591:
-                  sys.exit(f'bundle must contain 591 files, got {len(infos)}')
+              if len(infos) != 594:
+                  sys.exit(f'bundle must contain 594 files, got {len(infos)}')
               seen = set()
               for i in infos:
                   n = i.filename
@@ -44,9 +44,9 @@ jobs:
               if z.testzip() is not None:
                   sys.exit('corrupt zip entry')
               z.extractall(root)
-          print('2.13.0 bundle applied: 591 verified files')
+          print('2.14.0 bundle applied: 594 verified files')
           PY
-            rm rafiq-2.13.0-bundle.zip
+            rm rafiq-2.14.0-bundle.zip
           else
             echo "No bundle zip present - building tree as-is."
           fi
